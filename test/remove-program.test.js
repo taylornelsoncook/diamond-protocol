@@ -121,12 +121,29 @@ test('an open end removes the rest and takes the athlete off the program; Put ba
   assert.equal((await coach('POST', `${R()}/undo`)).status, 409, 'nothing more to put back');
 });
 
-test('a free trial is flagged: removing doesn\'t end it', async () => {
+test('a free trial ends only when the whole program comes off (owner: "only cancel the trial")', async () => {
   app.ctx.db.run(`UPDATE purchases SET status = 'trial', trial_ends_at = '2026-10-20T15:00:00.000Z' WHERE client_id = ?`, maya.id);
-  const p = await coach('POST', `${R()}/preview`, { from: '2026-10-12', to: '2026-10-12' });
-  assert.equal(p.body.purchase.kind, 'trial');
-  assert.match(p.body.purchase.text, /doesn't end the trial/);
-  assert.equal(p.body.purchase.amount_cents, undefined, 'no money in it');
+  const some = await coach('POST', `${R()}/preview`, { from: '2026-10-12', to: '2026-10-12' });
+  assert.equal(some.body.purchase.kind, 'trial');
+  assert.equal(some.body.purchase.ends_trial, false);
+  assert.match(some.body.purchase.text, /doesn't end it/);
+  assert.equal(some.body.purchase.amount_cents, undefined, 'no money in it');
+  const partial = await coach('POST', R(), { from: '2026-10-12', to: '2026-10-12', confirm: true });
+  assert.equal(partial.body.trial_canceled, false);
+  assert.equal(app.ctx.db.get('SELECT status FROM purchases WHERE client_id = ?', maya.id).status, 'trial');
+  const all = await coach('POST', `${R()}/preview`, {});
+  assert.equal(all.body.purchase.ends_trial, true);
+  assert.match(all.body.purchase.text, /ends the trial/);
+  const r = await coach('POST', R(), { confirm: true });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.trial_canceled, true);
+  const b = app.ctx.db.get('SELECT status, canceled_at, amount_cents FROM purchases WHERE client_id = ?', maya.id);
+  assert.equal(b.status, 'canceled');
+  assert.ok(b.canceled_at);
+  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM sales WHERE client_id = ?`, maya.id).n, 0, 'nothing charged or refunded');
+  // Put back brings the workouts back, not the trial.
+  assert.equal((await coach('POST', `${R()}/undo`)).status, 200);
+  assert.equal(app.ctx.db.get('SELECT status FROM purchases WHERE client_id = ?', maya.id).status, 'canceled');
 });
 
 test('version 101 upgrades a version 100 database: assignment_skips gains removed_by', () => {

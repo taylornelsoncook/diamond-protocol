@@ -9,6 +9,7 @@
 import { newId, notFound, badRequest, conflict, HttpError, localDate, weekdayOf, addDaysToDate, isDate } from '../util.js';
 import { getSetting } from './families.js';
 import { getProgram } from './programs.js';
+import { endTrialByStaff } from './shop.js';
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 // The usual spread for a program with n days a week, until the coach picks otherwise.
@@ -165,7 +166,9 @@ function purchaseNote(ctx, clientId, programId, first, ends) {
   const b = ctx.db.get(`SELECT status, granted_by, trial_ends_at, amount_cents FROM purchases WHERE client_id = ? AND item_kind = 'program' AND item_id = ? AND status IN ('active', 'trial') ORDER BY created_at DESC LIMIT 1`, clientId, programId);
   if (!b) return null;
   if (b.granted_by) return { kind: 'free', text: `${first} has this program free (given by ${b.granted_by}). Nothing is charged or refunded.` };
-  if (b.status === 'trial') return { kind: 'trial', trial_ends_at: b.trial_ends_at, text: `${first} is on a free trial of this program that is charged when it ends on ${String(b.trial_ends_at).slice(0, 10)}. Removing workouts${ends ? ' or taking them off the program' : ''} doesn't end the trial: the family ends it in the portal (Programs tab), or the owner refunds it after.` };
+  if (b.status === 'trial') return { kind: 'trial', trial_ends_at: b.trial_ends_at, ends_trial: ends,
+    text: ends ? `${first} is on a free trial of this program. Taking it off ends the trial, so nothing is charged on ${String(b.trial_ends_at).slice(0, 10)}. Putting it back later doesn't restart the trial.`
+      : `${first} is on a free trial of this program that is charged when it ends on ${String(b.trial_ends_at).slice(0, 10)}. Removing some workouts doesn't end it; the trial ends only when the whole program comes off.` };
   return { kind: 'bought', text: `${first} bought this program online. Removing workouts doesn't refund anything; the owner refunds it on Billing if that's agreed.${ends ? ` Once ${first} is off the program the app closes for it unless a membership opens it.` : ''}` };
 }
 function removalPlan(ctx, clientId, body = {}) {
@@ -193,7 +196,7 @@ function removalPlan(ctx, clientId, body = {}) {
       : `${remove.length === 1 ? '1 workout' : `${remove.length} workouts`} of ${program.name} come off ${first}'s profile${kept.length ? `; ${kept.length === 1 ? 'the 1 already logged stays' : `the ${kept.length} already logged stay`} as history` : ''}.${ends ? ` Nothing would be left, so ${first} comes off ${program.name}.` : ` ${left === 1 ? '1 workout stays' : `${left.length} workouts stay`} on the calendar.`}` } };
 }
 export const removalPreview = (ctx, clientId, body) => removalPlan(ctx, clientId, body).answer;
-export function removeWorkouts(ctx, clientId, body = {}, actor = null) {
+export async function removeWorkouts(ctx, clientId, body = {}, actor = null) {
   const p = removalPlan(ctx, clientId, body);
   if (!p.remove.length) throw conflict(p.answer.summary);
   if (body.confirm !== true) { const e = new HttpError(409, 'confirm_needed', `${p.answer.summary} Send confirm: true to remove them.`); e.details = p.answer; throw e; }
@@ -205,7 +208,9 @@ export function removeWorkouts(ctx, clientId, body = {}, actor = null) {
     }
     if (p.ends) ctx.db.run('UPDATE assignments SET active = 0 WHERE id = ?', p.a.id);
   });
-  return { ...p.answer, removed: p.remove.length, calendar: clientCalendar(ctx, clientId) };
+  // Owner decision ("only cancel the trial"): off the program means a free trial of it ends; nothing else about money changes.
+  const trial = p.ends ? await endTrialByStaff(ctx, p.c.id, p.program.id) : null;
+  return { ...p.answer, removed: p.remove.length, trial_canceled: !!trial, calendar: clientCalendar(ctx, clientId) };
 }
 // Put back every workout removed by hand from the athlete's current program, or, when the removal took them off it and
 // they haven't started another, the program itself.

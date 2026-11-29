@@ -99,7 +99,7 @@ function removalForm(cal, { first, deps, reload, close }) {
       p.purchase ? h('p', { class: 'small', style: 'margin:0', role: 'note' }, h('span', { class: 'dp-badge dp-badge--warn' }, p.purchase.kind === 'trial' ? 'Free trial' : p.purchase.kind === 'free' ? 'Given free' : 'Bought online'), ' ', p.purchase.text) : null,
       p.removes.length ? h('div', { class: 'row wrap' }, btn(p.ends_program ? `Remove ${p.program.name} from ${first}` : `Remove ${p.removes.length === 1 ? '1 workout' : `${p.removes.length} workouts`}`, (e) => busy(e.currentTarget, async () => {
         const r = await deps.post(`/v1/clients/${cal.client_id}/training-calendar/remove`, { ...body(), confirm: true });
-        toast(r.ends_program ? `${p.program.name} removed from ${first}'s profile. Logged workouts stay.` : `${r.removed === 1 ? '1 workout' : `${r.removed} workouts`} removed. Logged workouts stay.`); reload();
+        toast(r.ends_program ? `${p.program.name} removed from ${first}'s profile. Logged workouts stay.${r.trial_canceled ? ' The free trial is canceled, so nothing will be charged.' : ''}` : `${r.removed === 1 ? '1 workout' : `${r.removed} workouts`} removed. Logged workouts stay.`); reload();
       }), 'primary')) : null);
   };
   return h('div', { class: 'dp-panel stack' },

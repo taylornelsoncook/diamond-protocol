@@ -2019,6 +2019,7 @@ CREATE TABLE IF NOT EXISTS assignment_skips (
   workout_id TEXT NOT NULL REFERENCES workouts(id) ON DELETE CASCADE,
   adjustment_id TEXT REFERENCES plan_adjustments(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
+  removed_by TEXT,  -- version 101: a coach took this workout off the athlete's profile by hand (who); NULL = the adaptive plan skipped it
   PRIMARY KEY (assignment_id, workout_id)
 );
 -- Version 70: push notifications for the athlete app (services/push.js). A phone's subscription (what the browser's

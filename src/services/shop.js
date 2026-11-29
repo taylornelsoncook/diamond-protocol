@@ -222,6 +222,16 @@ export function cancelTrial(ctx, guardian, purchaseId) {
   if (b.status !== 'trial') throw conflict(b.status === 'active' ? `${b.title} was paid for. Message your coach about a refund.` : 'That trial is already over.');
   return withLock(`buy:${b.client_id}:program:${b.item_id}`, () => endTrial(ctx, b, 'canceled', { by: 'parent' }));
 }
+// Staff took the program off the athlete's profile (training-calendar.js removeWorkouts, owner decision: "only cancel
+// the trial"): a trial of it ends so the family isn't charged when it would have ended. Nothing is refunded and a paid
+// purchase is left as it is. Under the buy lock, so a charge already running finishes first (then there's no trial).
+export async function endTrialByStaff(ctx, clientId, programId) {
+  return withLock(`buy:${clientId}:program:${programId}`, () => {
+    const b = ctx.db.get(`SELECT b.*, c.name AS client_name FROM purchases b JOIN clients c ON c.id = b.client_id WHERE b.client_id = ? AND b.item_kind = 'program' AND b.item_id = ? AND b.status = 'trial'`, clientId, programId);
+    if (!b) return null;
+    return endTrial(ctx, b, 'canceled', { by: 'staff' });
+  });
+}
 function endTrial(ctx, b, status, { by }) {
   ctx.db.tx(() => {
     ctx.db.run(`UPDATE purchases SET status = 'canceled', canceled_at = ? WHERE id = ? AND status = 'trial'`, ctx.now(), b.id);

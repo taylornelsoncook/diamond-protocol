@@ -11,7 +11,7 @@ export const dayText = (days) => (days ?? []).map((d) => DAY_NAMES[d]).join(', '
 // A calendar date (2026-10-05) as words, never shifted by the browser's time zone.
 export const fmtDay = (d, opts = { weekday: 'short', month: 'short', day: 'numeric' }) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', ...opts }) : '');
 export const todayStr = () => new Date().toLocaleDateString('en-CA');
-const STATUS = { unpublished: ['Not open yet', 'dp-badge--muted'], done: ['Done', 'dp-badge--good'], today: ['Today', 'dp-badge--neutral'], missed: ['Missed', 'dp-badge--warn'], upcoming: ['Coming up', 'dp-badge--muted'], skipped: ['Skipped', 'dp-badge--muted'] };
+const STATUS = { removed: ['Removed', 'dp-badge--muted'], unpublished: ['Not open yet', 'dp-badge--muted'], done: ['Done', 'dp-badge--good'], today: ['Today', 'dp-badge--neutral'], missed: ['Missed', 'dp-badge--warn'], upcoming: ['Coming up', 'dp-badge--muted'], skipped: ['Skipped', 'dp-badge--muted'] };
 export const statusBadge = (st) => h('span', { class: `dp-badge ${STATUS[st]?.[1] ?? 'dp-badge--muted'}` }, STATUS[st]?.[0] ?? st);
 
 // Seven toggles. value() answers the picked weekdays, Sunday 0 to Saturday 6.
@@ -38,7 +38,9 @@ export function scheduleFields({ start = todayStr(), days = null, need = 1 } = {
 
 // The client page's calendar panel. deps: { get, post, patch }, reload re-renders the page.
 export function calendarPanel(cal, { first, canEdit, deps, reload }) {
-  if (!cal?.program) return null;
+  // Version 101: off the program because every workout left was removed: Put back is the way back.
+  if (!cal?.program) return cal?.removed_program && canEdit ? panel('Training calendar', { subtitle: `${cal.removed_program.name} was removed from ${first}'s profile.` },
+    h('div', { class: 'row wrap' }, btn(`Put ${cal.removed_program.name} back`, (e) => busy(e.currentTarget, async () => { const r = await deps.post(`/v1/clients/${cal.client_id}/training-calendar/remove/undo`); toast(`${cal.removed_program.name} is back: ${r.restored === 1 ? '1 workout' : `${r.restored} workouts`} on the calendar again.`); reload(); }), 'secondary'))) : null;
   const { counts } = cal;
   const editBox = h('div');
   const summary = `Starts ${fmtDay(cal.start_date)} · ${dayText(cal.training_days)}${cal.days_default ? ' (the program\'s usual days)' : ''} · ${counts.done} done · ${counts.missed} missed · ${counts.upcoming} to go`;
@@ -55,7 +57,7 @@ export function calendarPanel(cal, { first, canEdit, deps, reload }) {
   const nextId = cal.next?.id;
   const row = (w) => {
     const moveBox = h('span', { class: 'row', style: 'gap:6px;align-items:center' });
-    const actions = canEdit && w.status !== 'done' ? h('div', { class: 'row wrap', style: 'gap:6px;justify-content:flex-end' },
+    const actions = canEdit && w.status !== 'done' && !w.removed ? h('div', { class: 'row wrap', style: 'gap:6px;justify-content:flex-end' },
       btn('Move', () => {
         const date = input({ type: 'date', value: w.date, 'aria-label': `New date for ${w.title}`, style: 'min-height:36px' });
         fill(moveBox, date, btn('Save', (e) => busy(e.currentTarget, async () => { if (!date.value) throw new Error('Pick a date.'); await deps.post(`/v1/clients/${cal.client_id}/training-calendar/moves`, { workout_id: w.id, date: date.value }); toast(`${w.title} moved to ${fmtDay(date.value)}.`); reload(); }), 'secondary'), btn('Cancel', () => fill(moveBox), 'ghost'));
@@ -65,15 +67,44 @@ export function calendarPanel(cal, { first, canEdit, deps, reload }) {
     return h('div', { class: `tc-row${w.status === 'today' ? ' tc-row--today' : ''}` },
       h('span', { class: 'tc-date small' }, fmtDay(w.date)),
       h('span', { class: 'grow' }, h('span', { class: 'strong' }, w.title), h('span', { class: 'small muted' }, ` · day ${w.day}${w.moved ? ' · moved' : ''}${w.id === nextId ? ' · opens in the app' : ''}`)),
-      statusBadge(w.status), moveBox, actions);
+      statusBadge(w.removed ? 'removed' : w.status), moveBox, actions);
   };
   const weeks = [...byWeek.entries()].sort((a, b) => a[0] - b[0]).map(([week, list]) => {
     const open = list.some((w) => w.status === 'today' || w.id === nextId);
     const done = list.filter((w) => w.status === 'done').length;
     return h('details', { class: 'tc-week', open: open ? '' : null }, h('summary', null, `Week ${week}`, h('span', { class: 'small muted' }, ` · ${fmtDay(list[0].date, { month: 'short', day: 'numeric' })} to ${fmtDay(list.at(-1).date, { month: 'short', day: 'numeric' })} · ${done} of ${list.length} done`)), list.map(row));
   });
-  return panel('Training calendar', { subtitle: summary, action: canEdit ? btn('Change schedule', changeForm, 'ghost') : null },
+  const removeBox = h('div');
+  const removeForm = () => fill(removeBox, removalForm(cal, { first, deps, reload, close: () => fill(removeBox) }));
+  const putBack = canEdit && counts.removed ? h('div', { class: 'row wrap small', style: 'gap:8px;align-items:center' }, h('span', { class: 'muted' }, `${counts.removed === 1 ? '1 workout was' : `${counts.removed} workouts were`} removed from ${first}'s profile.`),
+    btn('Put them back', (e) => busy(e.currentTarget, async () => { const r = await deps.post(`/v1/clients/${cal.client_id}/training-calendar/remove/undo`); toast(`${r.restored === 1 ? '1 workout is' : `${r.restored} workouts are`} back on the calendar.`); reload(); }), 'ghost')) : null;
+  return panel('Training calendar', { subtitle: summary, action: canEdit ? h('div', { class: 'row', style: 'gap:6px' }, btn('Change schedule', changeForm, 'ghost'), btn('Remove program', removeForm, 'ghost')) : null },
+    removeBox, putBack,
     cal.next ? h('p', { class: 'small muted', style: 'margin:0' }, `The app opens on ${cal.next.title} (${cal.next.status === 'today' ? 'today' : cal.next.status === 'missed' ? `missed ${fmtDay(cal.next.date)}` : fmtDay(cal.next.date)}). ${first} can open any other workout from the calendar in the app.`)
       : h('p', { class: 'small muted', style: 'margin:0' }, `${first} has finished every workout in ${cal.program.name}.`),
     editBox, ...weeks);
+}
+
+// Remove the program from the profile in a date range (version 101): pick From and To (blank = to the end), see what
+// goes and what stays, then confirm. Logged workouts always stay; nothing is charged or refunded.
+function removalForm(cal, { first, deps, reload, close }) {
+  const from = input({ type: 'date', value: todayStr(), 'aria-label': 'Remove from' });
+  const to = input({ type: 'date', 'aria-label': 'Remove through' });
+  const out = h('div', { class: 'stack-tight' });
+  const body = () => ({ from: from.value || undefined, to: to.value || undefined });
+  const preview = async () => {
+    const p = await deps.post(`/v1/clients/${cal.client_id}/training-calendar/remove/preview`, body());
+    fill(out, h('p', { class: 'small', style: 'margin:0' }, p.summary),
+      p.removes.length ? h('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, p.removes.map((w) => h('li', null, `${fmtDay(w.date)} · ${w.title}${w.status === 'missed' ? ' (missed)' : ''}`))) : null,
+      p.purchase ? h('p', { class: 'small', style: 'margin:0', role: 'note' }, h('span', { class: 'dp-badge dp-badge--warn' }, p.purchase.kind === 'trial' ? 'Free trial' : p.purchase.kind === 'free' ? 'Given free' : 'Bought online'), ' ', p.purchase.text) : null,
+      p.removes.length ? h('div', { class: 'row wrap' }, btn(p.ends_program ? `Remove ${p.program.name} from ${first}` : `Remove ${p.removes.length === 1 ? '1 workout' : `${p.removes.length} workouts`}`, (e) => busy(e.currentTarget, async () => {
+        const r = await deps.post(`/v1/clients/${cal.client_id}/training-calendar/remove`, { ...body(), confirm: true });
+        toast(r.ends_program ? `${p.program.name} removed from ${first}'s profile. Logged workouts stay.${r.trial_canceled ? ' The free trial is canceled, so nothing will be charged.' : ''}` : `${r.removed === 1 ? '1 workout' : `${r.removed} workouts`} removed. Logged workouts stay.`); reload();
+      }), 'primary')) : null);
+  };
+  return h('div', { class: 'dp-panel stack' },
+    h('p', { class: 'small muted', style: 'margin:0' }, `Every workout of ${cal.program.name} dated in these days that ${first} hasn't logged comes off the profile and the app. Logged workouts stay as history. Leave Through blank to remove everything from the From date on.`),
+    h('div', { class: 'row wrap' }, field('From', from), field('Through', to)),
+    h('div', { class: 'row wrap' }, btn('Show what comes off', (e) => busy(e.currentTarget, preview), 'secondary'), btn('Cancel', close, 'ghost')),
+    out);
 }

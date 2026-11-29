@@ -179,7 +179,7 @@ test('a version 99 database gains the import columns, opened twice', () => {
     old.close();
     for (const round of [1, 2]) {
       const d = openDb(file);
-      assert.equal(d.get('PRAGMA user_version').user_version, 100, `round ${round}`);
+      assert.equal(d.get('PRAGMA user_version').user_version, 101, `round ${round}`);
       assert.deepEqual({ ...d.get('SELECT name, created_by_import FROM clients') }, { name: 'Ava Lopez', created_by_import: null });
       assert.ok(d.all('PRAGMA table_info(import_batches)').some((c) => c.name === 'vbt_import_id'));
       assert.ok(d.all('PRAGMA table_info(groups)').some((c) => c.name === 'created_by_import'));

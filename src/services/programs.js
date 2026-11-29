@@ -1366,6 +1366,7 @@ export function openWorkout(ctx, client, workoutId, { at = null } = {}) {
   const item = own.calendar.workouts.find((w) => w.id === String(workoutId));
   if (!item) throw notFound('That workout in your program');
   if (item.status === 'done') throw Object.assign(conflict('You already logged this workout. It\'s under Finished workouts.'), { details: { log_id: item.log_id } });
+  if (item.removed) throw conflict('Your coach took this workout off your plan.');   // version 101
   const w = own.program.workouts.find((x) => x.id === item.id);
   return appWorkout(ctx, client.id, { ...w, date: item.date, status: item.status, moved: item.moved }, readinessToday(ctx, client.id), { at });
 }

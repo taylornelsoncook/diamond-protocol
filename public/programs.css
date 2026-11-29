@@ -115,7 +115,14 @@ button.pg-bname:hover{text-decoration:underline}
 /* A line wraps as a whole: the name, sets and note never go under 60px wide (words break only when one word is wider than that), and the
    demo thumbnail and × drop under the text when the column is too tight for them beside it. */
 .pg-line{display:flex;flex-wrap:wrap;align-items:flex-start;gap:4px;padding-left:4px;min-width:0}
-.pg-line-n{width:14px;flex-shrink:0;text-align:right;font:700 11px/18px var(--font-display);color:var(--green-bright)}
+.pg-line-n{min-width:22px;flex-shrink:0;text-align:left;font:700 11px/18px var(--font-display);color:var(--green-bright);letter-spacing:.02em}
+/* An exercise a suggestion or the Go to box pointed at: ringed for a few seconds (focusExercise). */
+.pg-line--found{outline:2px solid var(--green-bright);outline-offset:2px;border-radius:6px;background:rgba(125,186,112,.14);transition:background .6s}
+.pg-goto{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pg-goto input{width:13rem;max-width:100%}
+.pg-ref{background:none;border:0;padding:0;color:var(--green-bright);font:inherit;text-decoration:underline;cursor:pointer;text-align:left}
+.pg-ref:hover{color:var(--steel)}
+.pi-found{outline:2px solid var(--green-bright);outline-offset:2px;border-radius:6px}
 .pg-line-body{display:flex;flex-direction:column;gap:1px;flex:1 1 60px;min-width:60px;background:none;border:0;padding:1px 0;text-align:left;color:inherit;font:inherit;cursor:default;border-radius:var(--radius-sm)}
 button.pg-line-body{cursor:pointer}
 button.pg-line-body:hover .pg-line-name{text-decoration:underline}

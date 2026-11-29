@@ -8,7 +8,7 @@
 // the last decision, so one good day never stacks steps.
 import { newId, v, badRequest, notFound, conflict } from '../util.js';
 import { getSetting } from './families.js';
-import { repCount, parseRx, MAX_SETS } from './rx.js';
+import { repCount, parseRx, slotLabels, MAX_SETS } from './rx.js';
 import { emit } from './events.js';
 
 export const MODES = ['suggest', 'auto', 'off'];
@@ -77,7 +77,22 @@ function insert(ctx, clientId, exerciseId, kind, amount, basis, { status = 'sugg
 const row = (ctx, id) => ctx.db.get('SELECT p.*, e.name AS exercise_name, c.name AS client_name FROM progressions p JOIN exercises e ON e.id = p.exercise_id JOIN clients c ON c.id = p.client_id WHERE p.id = ?', id);
 export const stepText = (kind, amount) => (kind === 'weight' ? `+${amount} lb` : kind === 'reps' ? `+${amount} rep${amount === 1 ? '' : 's'} a set` : `+${amount} set${amount === 1 ? '' : 's'}`);
 const shape = (ctx, p) => p && ({ id: p.id, client_id: p.client_id, client_name: p.client_name, exercise_id: p.exercise_id, exercise_name: p.exercise_name, kind: p.kind, amount: p.amount, text: stepText(p.kind, p.amount),
-  basis: (() => { try { return JSON.parse(p.basis ?? '{}'); } catch { return {}; } })(), status: p.status, created_at: p.created_at, decided_at: p.decided_at, decided_by: p.decided_by });
+  basis: (() => { try { return JSON.parse(p.basis ?? '{}'); } catch { return {}; } })(), status: p.status, created_at: p.created_at, decided_at: p.decided_at, decided_by: p.decided_by,
+  slot: slotOf(ctx, p.client_id, p.exercise_id) });
+
+// Where the step lands in the athlete's program, so a suggestion links to exactly that exercise in the builder: the
+// first workout of their active program with the exercise that they haven't logged yet (else the first one), with the
+// line's label (A1, B2). Null when they're on no program or it has no such exercise.
+export function slotOf(ctx, clientId, exerciseId) {
+  const rows = ctx.db.all(`SELECT we.id, we.workout_id, w.week, w.day, w.program_id, pr.name AS program_name,
+      EXISTS (SELECT 1 FROM workout_logs l WHERE l.workout_id = w.id AND l.client_id = a.client_id) AS logged
+    FROM assignments a JOIN programs pr ON pr.id = a.program_id JOIN workouts w ON w.program_id = a.program_id JOIN workout_exercises we ON we.workout_id = w.id
+    WHERE a.client_id = ? AND a.active = 1 AND we.exercise_id = ? ORDER BY w.week, w.day, we.position`, clientId, exerciseId);
+  const hit = rows.find((r) => !r.logged) ?? rows[0];
+  if (!hit) return null;
+  const day = slotLabels(ctx.db.all('SELECT id, group_label FROM workout_exercises WHERE workout_id = ? ORDER BY position, rowid', hit.workout_id));
+  return { program_id: hit.program_id, program_name: hit.program_name, week: hit.week, day: hit.day, workout_id: hit.workout_id, workout_exercise_id: hit.id, label: day.find((x) => x.id === hit.id)?.label ?? null };
+}
 
 // ---------- What applies in the app ----------
 // The approved steps for one athlete and exercise, added up by kind.

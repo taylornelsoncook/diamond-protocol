@@ -311,6 +311,7 @@ async function viewToday(main) {
       h('div', { class: 'row wrap', style: 'gap:6px' },
         a.count === 1 ? btn('Approve', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${a.items[0].id}/approve`); toast(`${first(a.items[0].name)} steps up ${a.items[0].text} on ${a.items[0].exercise_name}.`); refresh(); }), 'outline') : null,
         a.count === 1 ? btn('Not yet', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${a.items[0].id}/dismiss`); toast('Dismissed. Two more good workouts bring it back.'); refresh(); }), 'ghost') : null,
+        a.count === 1 && a.items[0].slot ? slotLink(a.items[0].slot, 'ghost') : null,
         h('a', { class: 'dp-btn dp-btn--outline', href: `#/clients/${a.items[0].client_id}?tab=training` }, a.count === 1 ? 'Open' : 'Review')));
     if (a.kind === 'weekly_notes') return h('div', { class: 'list-item' },
       h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, `${a.count} weekly ${a.count === 1 ? 'note is' : 'notes are'} drafted and waiting`), h('span', { class: 'small muted' }, 'Read each line, change the words, send. Athletes see it on their Workout tab.')),
@@ -1411,6 +1412,12 @@ function adaptBlock(clientId, first) {
   draw().catch((e) => fill(box, h('p', { class: 'small muted' }, e.message)));
   return box;
 }
+// A link from a suggestion to exactly the exercise it's about in the program builder (owner's ask): the week opens and
+// the line (A1, B2) is ringed.
+function slotLink(slot, variant = 'ghost') {
+  const where = `W${slot.week} D${slot.day}${slot.label ? ` ${slot.label}` : ''}`;
+  return h('a', { class: `dp-btn dp-btn--${variant}`, href: `#/programs/${slot.program_id}?week=${slot.week}&ex=${encodeURIComponent(slot.workout_exercise_id)}`, title: `${slot.program_name}: week ${slot.week}, day ${slot.day}${slot.label ? `, ${slot.label}` : ''}`, 'aria-label': `Go to the exercise in ${slot.program_name}, ${where}` }, `Go to ${where}`);
+}
 function progressionsBlock(clientId, first) {
   const box = h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:10px' });
   const draw = async () => {
@@ -1424,7 +1431,8 @@ function progressionsBlock(clientId, first) {
       open.map((p) => h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
         h('div', { class: 'grow stack-tight', style: 'min-width:200px' }, h('span', { class: 'strong' }, `${p.exercise_name}: ${p.text}`), h('span', { class: 'small muted' }, `Hit ${p.basis?.target ?? 'the target'} twice${p.basis?.sets?.length ? `, last time ${p.basis.sets.map((s) => (s.weight ? `${s.weight}×${s.reps}` : s.reps)).join(', ')}` : ''}. Suggested ${ago(p.created_at).toLowerCase()}.`)),
         h('div', { class: 'row wrap', style: 'gap:6px' }, btn('Approve', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${p.id}/approve`); toast(`${first} steps up ${p.text} on ${p.exercise_name}.`); draw(); }), 'primary'),
-          btn('Not yet', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${p.id}/dismiss`); toast('Dismissed.'); draw(); }), 'ghost')))),
+          btn('Not yet', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${p.id}/dismiss`); toast('Dismissed.'); draw(); }), 'ghost'),
+          p.slot ? slotLink(p.slot, 'ghost') : null))),
       applied.length ? h('div', { class: 'stack-tight' }, h('span', { class: 'small strong' }, 'Applied'), applied.map((p) => h('div', { class: 'list-item small' },
         h('span', { class: 'grow' }, `${p.exercise_name}: ${p.text}`), h('span', { class: 'muted' }, `${p.decided_by ?? 'coach'}, ${ago(p.decided_at).toLowerCase()}`),
         btn('Undo', (e) => { if (!confirm(`Take the ${p.text} on ${p.exercise_name} back out of ${first}'s workouts?`)) return; busy(e.currentTarget, async () => { await del(`/v1/progressions/${p.id}`); toast('Taken out.'); draw(); }); }, 'ghost')))) : null,

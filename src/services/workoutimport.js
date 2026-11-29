@@ -8,7 +8,7 @@
 // Needs ANTHROPIC_API_KEY (the owner adds it in Render; ANTHROPIC_WORKSPACE_ID beside it when the key isn't inside a workspace). The file goes to Anthropic to be read and nothing else.
 import { newId, v, badRequest, notFound, HttpError } from '../util.js';
 import { CATEGORIES, LOAD_TESTS, GROUP_KINDS, getProgram, loadInput, slotFields, insertSlot, rxText, splitRx } from './programs.js';
-import { splitDistance, normalizeTempo, MAX_SETS, TIME_MAX } from './rx.js';
+import { splitDistance, normalizeTempo, slotLabels, MAX_SETS, TIME_MAX } from './rx.js';
 import { rateLimit } from './security.js';
 
 export const MAX_FILE_BYTES = 20 * 1024 * 1024;      // Anthropic takes up to 32 MB a request; base64 adds a third
@@ -77,11 +77,12 @@ const DRAFT_SCHEMA = {
     workouts: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['week', 'day', 'title', 'exercises'], properties: {
       week: { type: 'integer' }, day: { type: 'integer' }, title: { type: 'string' },
       exercises: { type: 'array', items: { type: 'object', additionalProperties: false,
-        required: ['name', 'library_match', 'sets', 'reps', 'distance', 'time_seconds', 'tempo', 'rest_seconds', 'rpe', 'load_text', 'group', 'group_kind', 'load_lift', 'load_pct', 'note'], properties: {
+        required: ['name', 'library_match', 'sets', 'reps', 'distance', 'time_seconds', 'tempo', 'rest_seconds', 'rpe', 'load_text', 'group', 'group_kind', 'load_lift', 'load_pct', 'note', 'check'], properties: {
           name: { type: 'string' }, library_match: { type: 'string' },
           sets: { type: 'integer' }, reps: { type: 'string' }, distance: { type: 'string' }, time_seconds: { type: 'integer' }, tempo: { type: 'string' }, rest_seconds: { type: 'integer' }, rpe: { type: 'number' }, load_text: { type: 'string' },
           group: { type: 'string' }, group_kind: { type: 'string', enum: [...Object.keys(GROUP_KINDS), ''] },
-          load_lift: { type: 'string', enum: [...Object.keys(LOAD_TESTS), ''] }, load_pct: { type: 'integer' }, note: { type: 'string' } } } } } } },
+          load_lift: { type: 'string', enum: [...Object.keys(LOAD_TESTS), ''] }, load_pct: { type: 'integer' }, note: { type: 'string' },
+          check: { type: 'string', description: 'One short sentence when this exercise needs the coach to check or fix something; "" when it reads clearly.' } } } } } } },
     unclear: { type: 'array', items: { type: 'string' } }
   }
 };
@@ -101,7 +102,7 @@ The app's format:
 - If the ${spoken ? 'coach names no weeks' : 'file has no weeks'}, everything is week 1. Number days in the order they appear (Day 1, Day 2...), or by weekday (Monday = 1).${spoken ? ' A single workout with no day is week 1, day 1; give it a short title from what the coach said ("Lower body", "Speed day").' : ''}
 - Supersets, circuits and blocks: list each exercise on its own in order, and give every exercise in the same group the same letter in group ("A" for the first group of the workout, "B" for the next...) with group_kind superset, circuit or block (a block is a section like a warm-up or a finisher). An exercise on its own has group "" and group_kind "". A1/A2/B1 labels in the file mean group A, group B.
 - name is the exercise exactly as the file writes it. library_match is the exact name of the same exercise from the coach's library below, only when it is clearly the same movement (abbreviations like RDL = Romanian deadlift, DB = dumbbell, KB = kettlebell count); otherwise "".
-- Anything you can't place or read clearly goes in unclear as one short sentence each, in plain English, saying where it is in the ${spoken ? 'text' : 'file'}.
+- When something about one exercise is unclear or looks wrong (a number you couldn't read, sets or reps that don't add up, a name you aren't sure of), say so in that exercise's check as one short sentence in plain English, so the coach can go straight to it; check is "" when it reads clearly. Anything you can't tie to one exercise goes in unclear as one short sentence each, saying where it is in the ${spoken ? 'text' : 'file'}.
 - If the ${spoken ? 'text' : 'file'} isn't a training program or workout at all, set is_program to false and leave workouts empty.
 
 ${library.length > MAX_LIBRARY_NAMES ? 'The coach\'s library is too big to list here, so leave library_match as "".' : `The coach's exercise library (one per line):
@@ -284,26 +285,36 @@ async function draft(ctx, file, user) {
   const raw = await askClaude(ctx, file, library);
   if (!raw || typeof raw !== 'object') throw badRequest(spoken ? 'We couldn\'t turn that into a workout. Try again.' : 'We couldn\'t read that file. Try again.');
   if (raw.is_program === false || !Array.isArray(raw.workouts) || !raw.workouts.length) throw badRequest(spoken ? 'We didn\'t find a workout in that (exercises with sets and reps). Say the exercises with their sets and reps, like "back squat 4 by 5".' : 'We didn\'t find a training program in that file (exercises with sets and reps). Check it\'s the right file.');
-  const notes = (Array.isArray(raw.unclear) ? raw.unclear : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 50);
+  // Each note may point at the workout and exercise it's about (`note_items`), so the page links it to that line.
+  const notes = (Array.isArray(raw.unclear) ? raw.unclear : []).map((x) => clean(x, 300)).filter(Boolean).slice(0, 50).map((text) => ({ text }));
+  const note = (text, w = null, x = null) => notes.push({ text, w, x });
   const seen = new Set();
   const workouts = [];
   for (const w of raw.workouts.slice(0, MAX_WORKOUTS)) {
     const week = Math.trunc(Number(w?.week)), day = Math.trunc(Number(w?.day));
-    if (!(week >= 1 && week <= 52 && day >= 1 && day <= 7)) { notes.push(`Left out "${clean(w?.title, 60) || 'a workout'}": the program's weeks run 1 to 52 and days 1 to 7.`); continue; }
-    if (seen.has(`${week}-${day}`)) { notes.push(`Week ${week}, day ${day} came up twice in the file; the first one is kept.`); continue; }
+    if (!(week >= 1 && week <= 52 && day >= 1 && day <= 7)) { note(`Left out "${clean(w?.title, 60) || 'a workout'}": the program's weeks run 1 to 52 and days 1 to 7.`); continue; }
+    if (seen.has(`${week}-${day}`)) { note(`Week ${week}, day ${day} came up twice in the file; the first one is kept.`); continue; }
     seen.add(`${week}-${day}`);
-    const exercises = (Array.isArray(w.exercises) ? w.exercises : []).slice(0, MAX_EXERCISES).map((x) => {
+    const out = { week, day, title: clean(w.title, 120) || `Day ${day}`, exercises: [] };
+    const later = [];   // notes about one exercise, written once its label is known
+    out.exercises = slotLabels((Array.isArray(w.exercises) ? w.exercises : []).slice(0, MAX_EXERCISES).map((x) => {
       const name = clean(x?.name, 120);
       const lift = Object.hasOwn(LOAD_TESTS, x?.load_lift) ? x.load_lift : '';
       const pct = Math.trunc(Number(x?.load_pct));
-      const f = draftFields(x, (what) => notes.push(`Week ${week}, day ${day}, ${name || 'an exercise'}: ${what}`));
-      return { name, ...matchExercise(name, x?.library_match, library), ...f, prescription: rxText(f),
+      const mine = [];
+      const f = draftFields(x, (what) => mine.push(what));
+      const check = clean(x?.check, 300);
+      if (check) mine.push(check.charAt(0).toLowerCase() + check.slice(1));
+      const ex = { name, ...matchExercise(name, x?.library_match, library), ...f, prescription: rxText(f),
         load_test: lift && pct >= 30 && pct <= 110 ? lift : null, load_pct: lift && pct >= 30 && pct <= 110 ? pct : null, note: clean(x?.note, 200) };
-    }).filter((x) => x.name);
-    if (Array.isArray(w.exercises) && w.exercises.length > MAX_EXERCISES) notes.push(`Week ${week}, day ${day} has more than ${MAX_EXERCISES} exercises; only the first ${MAX_EXERCISES} are in the draft.`);
-    workouts.push({ week, day, title: clean(w.title, 120) || `Day ${day}`, exercises });
+      for (const what of mine) later.push([ex, what]);
+      return ex;
+    }).filter((x) => x.name));
+    for (const [ex, what] of later) note(`Week ${week}, day ${day}, ${ex.name ? `${ex.label ?? ''} ${ex.name}`.trim() : 'an exercise'}: ${what}`, out, ex.name ? ex : null);
+    if (Array.isArray(w.exercises) && w.exercises.length > MAX_EXERCISES) note(`Week ${week}, day ${day} has more than ${MAX_EXERCISES} exercises; only the first ${MAX_EXERCISES} are in the draft.`, out);
+    workouts.push(out);
   }
-  if (raw.workouts.length > MAX_WORKOUTS) notes.push(`The file has more than ${MAX_WORKOUTS} workouts; only the first ${MAX_WORKOUTS} are in the draft.`);
+  if (raw.workouts.length > MAX_WORKOUTS) note(`The file has more than ${MAX_WORKOUTS} workouts; only the first ${MAX_WORKOUTS} are in the draft.`);
   if (!workouts.length) throw badRequest(spoken ? 'We couldn\'t place what you said in weeks and days. Say which day each workout is, or leave days out for one workout.' : 'We couldn\'t place any workouts from that file in weeks and days. Check it\'s the right file, or try a clearer copy.');
   workouts.sort((a, b) => a.week - b.week || a.day - b.day);
   const lines = workouts.flatMap((w) => w.exercises);
@@ -311,7 +322,11 @@ async function draft(ctx, file, user) {
     filename: file.name, source: file.source ?? 'file',
     program: { name: clean(raw.program?.name, 120) || (spoken ? 'Dictated workout' : file.name.replace(/\.[a-z0-9]+$/i, '')), description: clean(raw.program?.description, 2000), level: LEVELS.includes(raw.program?.level) ? raw.program.level : '' },
     weeks: workouts.reduce((n, w) => Math.max(n, w.week), 1),
-    workouts, notes,
+    workouts, notes: notes.map((n) => n.text),
+    // The same notes with where each one points: `workout` = its place in workouts, `exercise` = its place in that
+    // workout's exercises and `label` (A1, B2), null when a note is about the whole file or a whole day.
+    note_items: notes.map((n) => { const wi = n.w ? workouts.indexOf(n.w) : -1, xi = wi >= 0 && n.x ? workouts[wi].exercises.indexOf(n.x) : -1;
+      return { text: n.text, workout: wi >= 0 ? wi : null, exercise: xi >= 0 ? xi : null, label: xi >= 0 ? n.x.label : null }; }),
     counts: { workouts: workouts.length, exercises: lines.length, exact: lines.filter((x) => x.how === 'exact').length, suggested: lines.filter((x) => x.how === 'suggested').length, new: lines.filter((x) => !x.how).length }
   };
 }
@@ -351,8 +366,13 @@ export function draftFields(x, dropped = () => {}) {
 // target_rpe, load_text, group_label, group_kind, note) or a prescription, load_test, load_pct] }] }.
 // Every line is checked first; any problem and nothing is saved. New exercises with the same name are added once.
 export function saveImport(ctx, body = {}) {
-  const problems = [];
-  const where = (w, i) => `Week ${w?.week ?? '?'}, day ${w?.day ?? '?'}${i != null ? `, exercise ${i + 1}` : ''}`;
+  // Every problem says where it is in words and, beside it in `problem_refs`, which workout of the draft (`workout`, its
+  // place in `workouts`) and which exercise (`exercise`, its place in that workout) it's about, so the page links it to
+  // that line; `where` sets the place the next problem is about.
+  const problems = [], refs = [];
+  let ref = null;
+  problems.push = (m) => { Array.prototype.push.call(problems, m); refs.push(ref ?? { workout: null, exercise: null }); ref = null; return problems.length; };
+  const where = (w, i) => { ref = { workout: list.indexOf(w) >= 0 ? list.indexOf(w) : null, exercise: i ?? null }; return `Week ${w?.week ?? '?'}, day ${w?.day ?? '?'}${i != null ? `, exercise ${i + 1}` : ''}`; };
   const text = (x) => (typeof x === 'string' ? x : x == null ? '' : null);   // null: not text at all
   const target = body.program_id ? getProgram(ctx, v.str(body.program_id, 'program_id')) : null;
   const prog = target ? null : {
@@ -417,7 +437,7 @@ export function saveImport(ctx, body = {}) {
   if (lines > MAX_LINES) problems.push(`That's ${lines} exercise lines; save up to ${MAX_LINES} at a time.`);
   if (problems.length) {
     const e = badRequest(`Nothing was saved: ${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to fix first.`);
-    e.details = { problems: problems.slice(0, 100), problem_count: problems.length };
+    e.details = { problems: problems.slice(0, 100), problem_refs: refs.slice(0, 100), problem_count: problems.length };
     throw e;
   }
   const lastWeek = workouts.reduce((n, w) => Math.max(n, w.week), 1);

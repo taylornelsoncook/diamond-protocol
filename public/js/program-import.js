@@ -59,7 +59,7 @@ export function exerciseRow(x, { byName, listId, status, remove, where = 'In the
   const el = h('div', { class: 'list-item', style: 'align-items:flex-start' },
     h('div', { class: 'grow stack-tight', style: 'min-width:0' },
       h('div', { class: 'row', style: 'gap:8px;align-items:center' },
-        h('div', { class: 'grow row wrap', style: 'gap:8px;align-items:center' }, h('span', { class: 'small muted' }, `${where}: `, h('strong', null, x.name)), badge),
+        h('div', { class: 'grow row wrap', style: 'gap:8px;align-items:center' }, x.label ? h('span', { class: 'pg-line-n', title: `${x.label} in the ${where === 'In the file' ? 'file' : 'draft'}` }, x.label) : null, h('span', { class: 'small muted' }, `${where}: `, h('strong', null, x.name)), badge),
         btn('Remove', () => remove(), 'ghost', { 'aria-label': `Remove ${x.name}` })),
       libBox, newBox,
       sf.el,
@@ -215,7 +215,16 @@ export async function importView(main, deps, mode = 'file') {
     const days = [];
     const list = h('div', { class: 'stack' });
 
-    const rowFor = (x, remove) => exerciseRow(x, { byName, listId, status, remove });
+    const rowFor = (x, remove) => { const r = exerciseRow(x, { byName, listId, status, remove }); r.x = x; return r; };
+    // A note or a problem that names one line of the draft is a link to it (owner's ask: click Claude's suggestion and go
+    // to that exercise): scrolled to and ringed, or the day when the note is about a whole day.
+    const show = (el) => { if (!el) return toast('That one was removed from the draft.', 'warn'); el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('pi-found'); el.querySelector('input, select, button')?.focus({ preventScroll: true }); setTimeout(() => el.classList.remove('pi-found'), 4000); };
+    const noteLink = (n) => {
+      const day = n.workout != null ? days.find((e) => e.w === d.workouts[n.workout]) : null;
+      if (!day) return n.text;
+      const row = n.exercise != null ? day.rows.find((r) => r.x === d.workouts[n.workout].exercises[n.exercise]) : null;
+      return h('button', { type: 'button', class: 'pg-ref', title: 'Go to it in the draft', onClick: () => show(n.exercise != null ? row?.el : day.el) }, n.text);
+    };
 
     function dayFor(w) {
       const week = input({ type: 'number', min: '1', max: '52', inputmode: 'numeric', value: String(Math.min(52, at ? at.week + (w.week - firstWeek) : w.week + shift)), 'aria-label': 'Week', style: 'width:5rem' });
@@ -247,6 +256,7 @@ export async function importView(main, deps, mode = 'file') {
     }, 'secondary') : null;
     const save = btn(target ? `Add to ${target.name}` : 'Save the program', (e) => busy(e.currentTarget, async () => {
       fill(problems);
+      const sent = days.slice();   // the problems' places are in the order sent
       const body = { workouts: days.map((x) => x.value()), ...(target ? { program_id: target.id } : { program: { name: name.value.trim(), level: level.value, description: desc.value.trim() } }) };
       try {
         const out = await post('/v1/programs/import', body);
@@ -254,7 +264,8 @@ export async function importView(main, deps, mode = 'file') {
         location.hash = `#/programs/${out.program_id}`;
       } catch (x) {
         fill(problems, h('div', { class: 'dp-error', role: 'alert' }, h('p', null, x.message),
-          x.details?.problems?.length ? h('ul', null, x.details.problems.map((p) => h('li', { class: 'small' }, p))) : null,
+          x.details?.problems?.length ? h('ul', null, x.details.problems.map((p, i) => { const r = x.details.problem_refs?.[i], day = r?.workout != null ? sent[r.workout] : null;
+            return h('li', { class: 'small' }, day ? h('button', { type: 'button', class: 'pg-ref', title: 'Go to it in the draft', onClick: () => show(r.exercise != null ? day.rows[r.exercise]?.el : day.el) }, p) : p); })) : null,
           x.details?.problem_count > (x.details?.problems?.length ?? 0) ? h('p', { class: 'small' }, `And ${x.details.problem_count - x.details.problems.length} more.`) : null));
         problems.scrollIntoView({ block: 'center' });
       }
@@ -265,7 +276,7 @@ export async function importView(main, deps, mode = 'file') {
         target && at ? h('p', { class: 'small' }, `This goes to ${target.name}, week ${at.week}, day ${at.day}${d.workouts.length > 1 ? ' (the first workout; the others follow it)' : ''}. Change the week or day below if you want it somewhere else; a day the program already has is refused.`)
           : target ? h('p', { class: 'small' }, `These workouts are added to ${target.name}, after its ${plural(target.weeks, 'week')} (from week ${target.weeks + 1}). Change the weeks if you want them somewhere else; days it already has are refused.`)
           : h('div', { class: 'stack' }, h('div', { class: 'form-grid' }, field('Program name', name), field('Level', level)), field('Description', desc)),
-        d.notes.length ? h('div', { class: 'stack-tight' }, h('strong', { class: 'small warn-text' }, `Claude wasn't sure about these. Check them against ${spoken ? 'what you said' : 'the file'}:`), h('ul', null, d.notes.map((n) => h('li', { class: 'small' }, n)))) : null,
+        d.notes.length ? h('div', { class: 'stack-tight' }, h('strong', { class: 'small warn-text' }, `Claude wasn't sure about these. Check them against ${spoken ? 'what you said' : 'the file'}${(d.note_items ?? []).some((n) => n.workout != null) ? ' (click one to go to it)' : ''}:`), h('ul', null, (d.note_items ?? d.notes.map((text) => ({ text }))).map((n) => h('li', { class: 'small' }, noteLink(n))))) : null,
         h('p', { class: 'small muted' }, 'Check each exercise: "Matched" is the same name as in your library. A closest match is only offered: press Use it, or type to choose another. Anything not in your library can be added as a new one. Sets and reps read like 3 × 8.'),
         useAll ? h('div', null, useAll) : null, datalist),
       list, problems,

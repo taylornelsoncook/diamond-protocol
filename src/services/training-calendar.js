@@ -6,7 +6,7 @@
 // workout's. One workout of one athlete can be moved to another date (assignment_moves); the plan itself never changes,
 // and setting the schedule again clears the moves. The app opens on today's workout, else the earliest one missed, else
 // the next one coming up, and the athlete can open any workout from the calendar.
-import { newId, notFound, badRequest, conflict, localDate, weekdayOf, addDaysToDate, isDate } from '../util.js';
+import { newId, notFound, badRequest, conflict, HttpError, localDate, weekdayOf, addDaysToDate, isDate } from '../util.js';
 import { getSetting } from './families.js';
 import { getProgram } from './programs.js';
 
@@ -61,19 +61,21 @@ export function datedWorkouts(ctx, a, program) {
   const s = scheduleOf(ctx, a, program);
   const day = today(ctx);
   const logged = new Map(ctx.db.all('SELECT id, workout_id, completed_at FROM workout_logs WHERE assignment_id = ?', a.id).map((l) => [l.workout_id, l]));
-  const skipped = new Set(ctx.db.all('SELECT workout_id FROM assignment_skips WHERE assignment_id = ?', a.id).map((r) => r.workout_id));   // version 69: a phase advanced past
+  // version 69: a phase advanced past; version 101: removed_by = a coach took it off the profile by hand
+  const skipped = new Map(ctx.db.all('SELECT workout_id, removed_by FROM assignment_skips WHERE assignment_id = ?', a.id).map((r) => [r.workout_id, r.removed_by]));
   // Version 77: until the release date (published_from) every workout not yet logged is 'unpublished': the athlete sees
   // nothing, nothing counts as missed, and the weekly note, streaks and the adaptive plan leave them out.
   const hidden = !!a.published_from && a.published_from > day;
   const workouts = program.workouts.map((w) => {
     const date = s.dates.get(w.id), log = logged.get(w.id) ?? null;
     return { id: w.id, week: w.week, day: w.day, title: w.title, date, moved: s.moves.has(w.id), exercises: w.exercises.length,
-      status: log ? 'done' : skipped.has(w.id) ? 'skipped' : hidden ? 'unpublished' : date === day ? 'today' : date < day ? 'missed' : 'upcoming', log_id: log?.id ?? null, completed_at: log?.completed_at ?? null };
+      status: log ? 'done' : skipped.has(w.id) ? 'skipped' : hidden ? 'unpublished' : date === day ? 'today' : date < day ? 'missed' : 'upcoming', log_id: log?.id ?? null, completed_at: log?.completed_at ?? null,
+      ...(!log && skipped.get(w.id) ? { removed: true, removed_by: skipped.get(w.id) } : {}) };
   }).sort((x, y) => (x.date < y.date ? -1 : x.date > y.date ? 1 : x.week - y.week || x.day - y.day));
   const count = (st) => workouts.filter((w) => w.status === st).length;
   return { today: day, start_date: s.start_date, training_days: s.training_days, days_default: s.days_default, days_needed: s.days_needed, days_text: dayList(s.training_days),
     published_from: a.published_from ?? null, published: !hidden,
-    end_date: workouts.at(-1)?.date ?? null, workouts, counts: { done: count('done'), missed: count('missed'), upcoming: count('upcoming') + count('today'), skipped: count('skipped'), unpublished: count('unpublished'), total: workouts.length - count('skipped') } };
+    end_date: workouts.at(-1)?.date ?? null, workouts, counts: { done: count('done'), missed: count('missed'), upcoming: count('upcoming') + count('today'), skipped: count('skipped'), unpublished: count('unpublished'), removed: workouts.filter((w) => w.removed).length, total: workouts.length - count('skipped') } };
 }
 // The Monday-to-Sunday week a date falls in.
 export function weekOf(date) {
@@ -103,7 +105,11 @@ const activeOf = (ctx, clientId) => ctx.db.get('SELECT * FROM assignments WHERE 
 export function clientCalendar(ctx, clientId) {
   const c = clientOf(ctx, clientId);
   const a = activeOf(ctx, clientId);
-  if (!a) return { client_id: c.id, program: null, workouts: [], counts: { done: 0, missed: 0, upcoming: 0, total: 0 } };
+  if (!a) {
+    // Version 101: taken off a program by removing its workouts, with nothing started since: Put back can bring it back.
+    const gone = ctx.db.get(`SELECT p.id, p.name FROM assignments a JOIN programs p ON p.id = a.program_id WHERE a.client_id = ? AND EXISTS (SELECT 1 FROM assignment_skips s WHERE s.assignment_id = a.id AND s.removed_by IS NOT NULL) ORDER BY a.created_at DESC LIMIT 1`, clientId);
+    return { client_id: c.id, program: null, workouts: [], counts: { done: 0, missed: 0, upcoming: 0, total: 0 }, removed_program: gone ? { id: gone.id, name: gone.name } : null };
+  }
   const program = getProgram(ctx, a.program_id);
   const cal = datedWorkouts(ctx, a, program);
   return { client_id: c.id, assignment_id: a.id, program: { id: program.id, name: program.name, weeks: program.weeks }, ...cal, next: pickNext(cal.workouts, cal.today) };
@@ -146,4 +152,74 @@ export function moveWorkout(ctx, clientId, body = {}, actor = null) {
       ON CONFLICT (assignment_id, workout_id) DO UPDATE SET date = excluded.date, moved_by = excluded.moved_by, created_at = excluded.created_at`, newId('mv'), a.id, w.id, date, actor?.name ?? null, ctx.now());
   }
   return clientCalendar(ctx, clientId);
+}
+
+// ---- Removing a program from the profile in a date range (version 101) ----
+// Owner's ask: "an option to delete the program from the profile, during a certain date frame". Every workout of the
+// athlete's current program dated from `from` (default today) to `to` (empty = to the end of the program) that isn't
+// logged comes off their calendar: it's an assignment_skips row with removed_by, so it is never missed, never planned,
+// never opened in the app, and the plan itself doesn't change. Logged workouts always stay as history. When nothing is
+// left to do, the athlete comes off the program. Preview first (what goes, what stays, what it means for a purchase),
+// then the same body with confirm: true; Put back undoes every workout removed by hand.
+function purchaseNote(ctx, clientId, programId, first, ends) {
+  const b = ctx.db.get(`SELECT status, granted_by, trial_ends_at, amount_cents FROM purchases WHERE client_id = ? AND item_kind = 'program' AND item_id = ? AND status IN ('active', 'trial') ORDER BY created_at DESC LIMIT 1`, clientId, programId);
+  if (!b) return null;
+  if (b.granted_by) return { kind: 'free', text: `${first} has this program free (given by ${b.granted_by}). Nothing is charged or refunded.` };
+  if (b.status === 'trial') return { kind: 'trial', trial_ends_at: b.trial_ends_at, text: `${first} is on a free trial of this program that is charged when it ends on ${String(b.trial_ends_at).slice(0, 10)}. Removing workouts${ends ? ' or taking them off the program' : ''} doesn't end the trial: the family ends it in the portal (Programs tab), or the owner refunds it after.` };
+  return { kind: 'bought', text: `${first} bought this program online. Removing workouts doesn't refund anything; the owner refunds it on Billing if that's agreed.${ends ? ` Once ${first} is off the program the app closes for it unless a membership opens it.` : ''}` };
+}
+function removalPlan(ctx, clientId, body = {}) {
+  const c = clientOf(ctx, clientId);
+  const first = c.name.split(' ')[0];
+  const a = activeOf(ctx, clientId);
+  if (!a) throw conflict(`${first} isn't on a program.`);
+  const day = today(ctx);
+  const from = parseDate(body.from, 'from', day);
+  const to = parseDate(body.to, 'to', null);
+  if (to && to < from) throw badRequest('The end date is before the start date.');
+  const program = getProgram(ctx, a.program_id);
+  const cal = datedWorkouts(ctx, a, program);
+  const inRange = (w) => w.date >= from && (!to || w.date <= to);
+  const remove = cal.workouts.filter((w) => inRange(w) && w.status !== 'done' && w.status !== 'skipped');
+  const kept = cal.workouts.filter((w) => inRange(w) && w.status === 'done');
+  const left = cal.workouts.filter((w) => !remove.includes(w) && w.status !== 'done' && w.status !== 'skipped');
+  const ends = remove.length > 0 && left.length === 0;
+  const short = (w) => ({ id: w.id, date: w.date, week: w.week, day: w.day, title: w.title, status: w.status });
+  return { c, first, a, program, from, to, remove, ends, answer: {
+    client_id: c.id, program: { id: program.id, name: program.name }, from, to,
+    removes: remove.map(short), keeps_logged: kept.map(short), left: left.length, ends_program: ends,
+    purchase: purchaseNote(ctx, c.id, program.id, first, ends),
+    summary: !remove.length ? `Nothing to remove: ${first} has no workouts left to do ${to ? `from ${from} to ${to}` : `from ${from} on`}.`
+      : `${remove.length === 1 ? '1 workout' : `${remove.length} workouts`} of ${program.name} come off ${first}'s profile${kept.length ? `; ${kept.length === 1 ? 'the 1 already logged stays' : `the ${kept.length} already logged stay`} as history` : ''}.${ends ? ` Nothing would be left, so ${first} comes off ${program.name}.` : ` ${left === 1 ? '1 workout stays' : `${left.length} workouts stay`} on the calendar.`}` } };
+}
+export const removalPreview = (ctx, clientId, body) => removalPlan(ctx, clientId, body).answer;
+export function removeWorkouts(ctx, clientId, body = {}, actor = null) {
+  const p = removalPlan(ctx, clientId, body);
+  if (!p.remove.length) throw conflict(p.answer.summary);
+  if (body.confirm !== true) { const e = new HttpError(409, 'confirm_needed', `${p.answer.summary} Send confirm: true to remove them.`); e.details = p.answer; throw e; }
+  ctx.db.tx(() => {
+    for (const w of p.remove) {
+      ctx.db.run(`INSERT INTO assignment_skips (assignment_id, workout_id, adjustment_id, created_at, removed_by) VALUES (?, ?, NULL, ?, ?)
+        ON CONFLICT (assignment_id, workout_id) DO UPDATE SET removed_by = excluded.removed_by`, p.a.id, w.id, ctx.now(), actor?.name ?? 'staff');
+      ctx.db.run('DELETE FROM assignment_moves WHERE assignment_id = ? AND workout_id = ?', p.a.id, w.id);
+    }
+    if (p.ends) ctx.db.run('UPDATE assignments SET active = 0 WHERE id = ?', p.a.id);
+  });
+  return { ...p.answer, removed: p.remove.length, calendar: clientCalendar(ctx, clientId) };
+}
+// Put back every workout removed by hand from the athlete's current program, or, when the removal took them off it and
+// they haven't started another, the program itself.
+export function restoreRemoved(ctx, clientId) {
+  const c = clientOf(ctx, clientId);
+  const first = c.name.split(' ')[0];
+  const active = activeOf(ctx, clientId);
+  const a = active ?? ctx.db.get(`SELECT a.* FROM assignments a WHERE a.client_id = ? AND EXISTS (SELECT 1 FROM assignment_skips s WHERE s.assignment_id = a.id AND s.removed_by IS NOT NULL) ORDER BY a.created_at DESC LIMIT 1`, clientId);
+  if (!a) throw conflict(`${first} has no removed workouts to put back.`);
+  let restored = 0;
+  ctx.db.tx(() => {
+    restored = ctx.db.run('DELETE FROM assignment_skips WHERE assignment_id = ? AND removed_by IS NOT NULL', a.id).changes;
+    if (!restored) throw conflict(`${first} has no removed workouts to put back.`);
+    if (!active) ctx.db.run('UPDATE assignments SET active = 1 WHERE id = ?', a.id);
+  });
+  return { restored, program_restored: !active, calendar: clientCalendar(ctx, clientId) };
 }

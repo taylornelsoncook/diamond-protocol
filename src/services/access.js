@@ -1,4 +1,5 @@
 import { newId, token, sha256, hashPassword, verifyPassword, v, notFound, badRequest, HttpError, addDays, startOfLocalDay, localDate, zonedToUtc } from '../util.js';
+import { slotOf } from './progression.js';
 import { getSetting } from './families.js';
 import { listEvents } from './events.js';
 import { teamSummary } from './teams.js';
@@ -307,8 +308,8 @@ export function dashboard(ctx, { role = 'owner', userId = null } = {}) {
   if (replies.length) waiting.unshift({ kind: 'replies', count: replies.length, items: replies.slice(0, 4).map((x) => ({ client_id: x.client_id, name: x.name, author: x.author, count: x.count, last_at: x.last_at })) });
   // Progression steps suggested from logged sets: owners and coaches approve them.
   if (role !== 'front_desk') {
-    const ps = db.all(`SELECT p.id, p.client_id, c.name, e.name AS exercise_name, p.kind, p.amount FROM progressions p JOIN clients c ON c.id = p.client_id JOIN exercises e ON e.id = p.exercise_id WHERE p.status = 'suggested' AND c.archived_at IS NULL ORDER BY p.created_at`);
-    if (ps.length) waiting.unshift({ kind: 'progressions', count: ps.length, items: ps.slice(0, 4).map((x) => ({ id: x.id, client_id: x.client_id, name: x.name, exercise_name: x.exercise_name, text: x.kind === 'weight' ? `+${x.amount} lb` : x.kind === 'reps' ? `+${x.amount} rep${x.amount === 1 ? '' : 's'} a set` : `+${x.amount} set${x.amount === 1 ? '' : 's'}` })) });
+    const ps = db.all(`SELECT p.id, p.client_id, p.exercise_id, c.name, e.name AS exercise_name, p.kind, p.amount FROM progressions p JOIN clients c ON c.id = p.client_id JOIN exercises e ON e.id = p.exercise_id WHERE p.status = 'suggested' AND c.archived_at IS NULL ORDER BY p.created_at`);
+    if (ps.length) waiting.unshift({ kind: 'progressions', count: ps.length, items: ps.slice(0, 4).map((x) => ({ id: x.id, client_id: x.client_id, name: x.name, exercise_name: x.exercise_name, slot: slotOf(ctx, x.client_id, x.exercise_id), text: x.kind === 'weight' ? `+${x.amount} lb` : x.kind === 'reps' ? `+${x.amount} rep${x.amount === 1 ? '' : 's'} a set` : `+${x.amount} set${x.amount === 1 ? '' : 's'}` })) });
   }
   // The start-up questions (version 67): athletes who started a program on their own this week, and answers waiting on a coach.
   if (role !== 'front_desk') {

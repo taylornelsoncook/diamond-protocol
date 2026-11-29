@@ -577,10 +577,14 @@ export async function viewProgram(main, id) {
   const edit = canEdit();
   const qs = new URLSearchParams(location.hash.split('?')[1] ?? '');
   let week = Math.min(Math.max(Number(qs.get('week')) || 1, 1), p.weeks);
+  // A link from a suggestion names one exercise (`ex` = its line's id): open its week and ring it once drawn.
+  const exAt = qs.get('ex') ? p.workouts.find((w) => w.exercises.some((x) => x.id === qs.get('ex'))) : null;
+  if (exAt) week = exAt.week;
   // One week at a time, the whole plan (the planner), or one day on its own (owner's ask: click into a day and adjust only
   // that day, without the whole program on the screen; `day` is the workout's id, kept in the address so a reload stays there).
   let dayId = qs.get('day') || null;
   let mode = qs.get('view') === 'plan' ? 'plan' : qs.get('view') === 'day' && p.workouts.some((w) => w.id === dayId) ? 'day' : 'week';
+  if (exAt && !(mode === 'day' && dayId === exAt.id)) mode = 'week';
   if (mode !== 'day') dayId = null;
   const go = (n) => { history.replaceState(null, '', `#/programs/${id}?week=${n}${mode === 'plan' ? '&view=plan' : mode === 'day' ? `&view=day&day=${dayId}` : ''}`); };
   const reload = (n = week) => { go(n); deps.render(); };
@@ -607,7 +611,22 @@ export async function viewProgram(main, id) {
   // The planner: weeks down, days across, phases as bands, each week's volume and intensity.
   const planBox = h('section', { class: 'stack', 'aria-label': 'Whole plan' });
   const modeBar = h('div', { class: 'row wrap', role: 'group', 'aria-label': 'How to see the program' });
-  const drawMode = () => fill(modeBar, [['week', 'Week by week'], ['plan', 'Whole plan'], ...(mode === 'day' ? [['day', 'One day']] : [])].map(([m, label]) => btn(label, () => { if (mode === m) return; mode = m; dayId = null; go(week); draw(); }, mode === m ? 'secondary' : 'ghost', { 'aria-pressed': String(mode === m) })));
+  // Go to (owner's ask: go to exactly the exercise a suggestion names): "B1" on the day open on its own, "D3 B1" in the
+  // week on screen, "W2 D3 B1" anywhere in the program, or a few letters of the exercise's name.
+  const gotoIn = input({ type: 'search', placeholder: 'W2 D3 B1 or a name', 'aria-label': 'Go to an exercise: week, day and label like W2 D3 B1, or its name', autocomplete: 'off' });
+  const goto = () => {
+    const hit = findExercise(p, gotoIn.value, { week, dayId: mode === 'day' ? dayId : null });
+    if (hit.error) return toast(hit.error, 'warn');
+    showExercise(hit.w, hit.x.id);
+  };
+  gotoIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); goto(); } });
+  const gotoBox = h('div', { class: 'pg-goto', role: 'search' }, h('span', { class: 'small muted' }, 'Go to'), gotoIn, btn('Go', goto, 'ghost'));
+  const drawMode = () => fill(modeBar, [['week', 'Week by week'], ['plan', 'Whole plan'], ...(mode === 'day' ? [['day', 'One day']] : [])].map(([m, label]) => btn(label, () => { if (mode === m) return; mode = m; dayId = null; go(week); draw(); }, mode === m ? 'secondary' : 'ghost', { 'aria-pressed': String(mode === m) })), h('span', { class: 'grow' }), gotoBox);
+  // Shows one exercise's line: its day stays as it is when on its own, else its week; then the line is ringed.
+  const showExercise = (w, exId) => {
+    if (!(mode === 'day' && dayId === w.id)) { mode = 'week'; dayId = null; week = w.week; go(week); draw(); }
+    focusExercise(exId);
+  };
   const openDay = (w) => { mode = 'day'; dayId = w.id; week = w.week; go(week); draw(); window.scrollTo({ top: 0 }); };
   const closeDay = () => { mode = 'week'; dayId = null; go(week); draw(); };
   const drawPlan = async () => {
@@ -713,7 +732,42 @@ export async function viewProgram(main, id) {
       edit ? btn('Delete program', (e) => { const logged = p.workouts.reduce((n, w) => n + w.logs, 0); if (confirm(`Delete ${p.name}?${logged ? ` Athletes logged its workouts ${plural(logged, 'time')}; those logs stay in the athletes' history.` : ''} This can't be undone.`)) busy(e.currentTarget, async () => { await del(`/v1/programs/${id}`); toast('Program deleted.'); location.hash = '#/programs'; }); }, 'ghost') : null));
   go(week);
   draw();
+  if (exAt) focusExercise(qs.get('ex'));
 }
+
+// Finds the line a "go to" names: optional week (W2, week 2), optional day (D3, day 3) and a label (B1), or else a name.
+// Without a week it's the week on screen; without a day, the day open on its own, or the only day with that label.
+export function findExercise(p, text, { week, dayId = null } = {}) {
+  const q = String(text ?? '').trim();
+  if (!q) return { error: 'Type a label like B1 (with D3 for the day, W2 for the week), or a few letters of the exercise.' };
+  const m = /^(?:w(?:eek)?\s*(\d{1,2})[\s,·-]*)?(?:d(?:ay)?\s*(\d)[\s,·-]*)?([a-z])\s*(\d{1,2})$/i.exec(q);
+  if (m) {
+    const wk = m[1] ? Number(m[1]) : week, d = m[2] ? Number(m[2]) : null, label = `${m[3].toUpperCase()}${Number(m[4])}`;
+    const days = p.workouts.filter((w) => (d != null ? w.week === wk && w.day === d : dayId && !m[1] ? w.id === dayId : w.week === wk));
+    const hits = days.flatMap((w) => w.exercises.filter((x) => x.label === label).map((x) => ({ w, x })));
+    if (hits.length === 1) return hits[0];
+    if (!hits.length) return { error: `There's no ${label} on ${d != null ? `week ${wk}, day ${d}` : dayId && !m[1] ? 'this day' : `week ${wk}`}.` };
+    return { error: `${label} is on ${hits.length} days of week ${wk}: add the day, like D${hits[0].w.day} ${label}.` };
+  }
+  const needle = q.toLowerCase();
+  const order = [...p.workouts].sort((a, b) => (a.week === week ? 0 : 1) - (b.week === week ? 0 : 1) || a.week - b.week || a.day - b.day);
+  for (const w of order) { const x = w.exercises.find((e) => e.name.toLowerCase().includes(needle)); if (x) return { w, x }; }
+  return { error: `Nothing called "${q}" in ${p.name}.` };
+}
+// Scrolls an exercise's line into view (the week grid scrolls sideways too), rings it for a few seconds and puts the
+// keyboard on it, so the coach lands on exactly the exercise a suggestion named.
+export function focusExercise(exId) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(`pg-ex-${exId}`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center', inline: 'center', behavior: 'smooth' });
+    el.classList.add('pg-line--found');
+    el.querySelector('.pg-line-body')?.focus?.({ preventScroll: true });
+    setTimeout(() => el.classList.remove('pg-line--found'), 4000);
+  });
+}
+// The address of one exercise in the builder, for links from suggestions elsewhere.
+export const exerciseHref = (programId, week, exId) => `#/programs/${programId}?week=${week}&ex=${encodeURIComponent(exId)}`;
 
 // ---- The planner ----
 const PHASE_KINDS = { base: 'Base', build: 'Build', peak: 'Peak', deload: 'Deload', test: 'Testing', other: 'Other' };
@@ -1207,9 +1261,11 @@ function dayColumn(p, w, exs, edit, reload, { selected, onSelect, openDay = null
       btn('Remove', (e) => { if (!confirm(`Remove ${plural(ids.length, 'exercise')} from ${w.title}?`)) return; busy(e.currentTarget, async () => { for (const id of ids) await del(`/v1/workout-exercises/${id}`); toast(`${plural(ids.length, 'exercise')} removed.`); reload(); }); }, 'ghost'),
       btn('Clear', () => { picked.clear(); drawPick(); for (const el of pickBar.parentElement?.querySelectorAll('.pg-line-tick') ?? []) el.checked = false; }, 'ghost'));
   };
-  const row = (x, n) => h('div', { class: 'pg-line', ...dragProps(x), ...target(() => ({ before_id: x.id, block_id: x.block_id ?? null })) },
-    edit ? h('input', { type: 'checkbox', class: 'pg-line-tick', 'aria-label': `Tick ${x.name}`, onChange: (e) => { if (e.target.checked) picked.add(x.id); else picked.delete(x.id); drawPick(); } }) : null,
-    n != null ? h('span', { class: 'pg-line-n' }, String(n)) : null,
+  // Every line carries its label on the left (A1, B2: owner's ask, so a suggestion can name exactly one exercise) and
+  // an id the Go to box and links from suggestions scroll to (`?ex=<id>`, `focusExercise`).
+  const row = (x) => h('div', { class: 'pg-line', id: `pg-ex-${x.id}`, 'data-label': x.label ?? '', ...dragProps(x), ...target(() => ({ before_id: x.id, block_id: x.block_id ?? null })) },
+    edit ? h('input', { type: 'checkbox', class: 'pg-line-tick', 'aria-label': `Tick ${x.label ? `${x.label} ` : ''}${x.name}`, onChange: (e) => { if (e.target.checked) picked.add(x.id); else picked.delete(x.id); drawPick(); } }) : null,
+    x.label ? h('span', { class: 'pg-line-n', title: `${x.label}: week ${w.week}, day ${w.day}` }, x.label) : null,
     edit ? h('button', { type: 'button', class: 'pg-line-body', 'aria-label': `${x.name}, ${line(x)}: change, move or remove`, onClick: () => slotDialog(x, { p, w, exs, reload }) },
       h('span', { class: 'pg-line-name' }, x.name, x.form_check ? h('span', { class: 'pg-flag', title: x.form_check_note || 'The athlete is asked to send a clip' }, 'FC') : null), h('span', { class: 'pg-line-rx' }, line(x)), x.note ? h('span', { class: 'pg-line-note' }, x.note) : null)
       : h('div', { class: 'pg-line-body' }, h('span', { class: 'pg-line-name' }, x.name), h('span', { class: 'pg-line-rx' }, line(x)), x.note ? h('span', { class: 'pg-line-note' }, x.note) : null),
@@ -1217,8 +1273,13 @@ function dayColumn(p, w, exs, edit, reload, { selected, onSelect, openDay = null
     edit ? btn('×', (e) => busy(e.currentTarget, () => removeOne(x)), 'ghost', { class: 'dp-btn dp-btn--ghost pg-line-x', 'aria-label': `Remove ${x.name} from ${w.title}`, title: 'Remove (Undo for a moment after)' }) : null);
   const blocks = w.blocks ?? [];
   const byId = new Map(blocks.map((b, i) => [b.id, { b, i }]));
+  // A block's circle shows the letter its exercises carry (A for A1, A2); an empty block takes the next free letter.
+  const letters = new Map();
+  for (const x of w.exercises) if (x.block_id && x.label && !letters.has(x.block_id)) letters.set(x.block_id, x.label.replace(/\d+$/, ''));
+  let spare = new Set(w.exercises.map((x) => x.label?.replace(/\d+$/, ''))).size;
+  for (const b of blocks) if (!letters.has(b.id)) letters.set(b.id, letterOf(spare++));
   const blockHead = (b, i) => h('div', { class: 'pg-bhead', ...target(() => ({ block_id: b.id })) },
-    h('span', { class: `pg-letter pg-letter--${blockTone(b.name)}`, 'aria-hidden': 'true' }, letterOf(i)),
+    h('span', { class: `pg-letter pg-letter--${blockTone(b.name)}`, 'aria-hidden': 'true' }, letters.get(b.id) ?? letterOf(i)),
     // Owner's asks: the kind is one word ("Superset", not the explanation), and the sets every exercise in the block runs
     // are adjusted right here (the number is written onto each exercise through PATCH /v1/workout-blocks/:id { sets }).
     edit ? h('button', { type: 'button', class: 'pg-bname', 'aria-label': `${b.name}: rename, change or remove`, onClick: () => blockDialog(w, b, reload) }, b.name, b.kind !== 'block' ? h('span', { class: 'pg-bkind' }, ` · ${GROUP_KINDS[b.kind]}`) : null)
@@ -1235,10 +1296,9 @@ function dayColumn(p, w, exs, edit, reload, { selected, onSelect, openDay = null
       b.count ? btn('Save', () => saveComplexDialog(b), 'ghost', { 'aria-label': `Save ${b.name} as a complex`, title: 'Save as a complex' }) : null,
       btn('×', (e) => { if (b.count && !confirm(`Remove the block ${b.name} and its ${plural(b.count, 'exercise')}?`)) return; busy(e.currentTarget, async () => { await del(`/v1/workout-blocks/${b.id}`); toast(`${b.name} removed.`); reload(); }); }, 'ghost', { 'aria-label': `Remove ${b.name}` })) : null);
   const rows = [];
-  let n = 0;
   w.exercises.forEach((x, i) => {
-    if (x.block_id && w.exercises[i - 1]?.block_id !== x.block_id && byId.has(x.block_id)) { const { b, i: bi } = byId.get(x.block_id); rows.push(blockHead(b, bi)); n = 0; }
-    rows.push(row(x, x.block_id ? ++n : null));
+    if (x.block_id && w.exercises[i - 1]?.block_id !== x.block_id && byId.has(x.block_id)) { const { b, i: bi } = byId.get(x.block_id); rows.push(blockHead(b, bi)); }
+    rows.push(row(x));
   });
   for (const b of blocks.filter((b) => !b.count)) rows.push(blockHead(b, byId.get(b.id).i), h('p', { class: 'small muted', style: 'margin:0 0 0 30px' }, edit ? 'Empty. Press + to add an exercise.' : 'Empty.'));
   const tick = edit && !template ? h('input', { type: 'checkbox', class: 'pg-tick', checked: selected.has(w.id), 'aria-label': `Select day ${w.day}, ${w.title}`, onChange: (e) => { if (e.target.checked) selected.add(w.id); else selected.delete(w.id); onSelect(); } }) : null;

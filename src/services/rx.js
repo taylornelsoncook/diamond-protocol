@@ -132,5 +132,21 @@ export function tagGroups(list) {
     if (x.group_label) { n[x.group_label] = (n[x.group_label] ?? 0) + 1; x.group_tag = `${x.group_label}${n[x.group_label]}`; }
     else x.group_tag = null;
   }
+  return slotLabels(list);
+}
+// The label on the left of every exercise of a day, the way programs are written (owner's ask: "number the exercises to
+// the left, so when Claude gives me a recommendation I go to exactly that exercise"): every block (a run of exercises
+// sharing a group letter) and every exercise on its own takes the next letter of the day in order, and each exercise
+// its place in it: A1, A2, B1, C1, C2. Unlike group_tag (a block's letter by its place among the blocks, kept for
+// integrations) every exercise has one, so "B1" always names exactly one line of the day.
+export function slotLabels(list) {
+  let letter = -1, n = 0, prev;
+  for (const x of list) {
+    const g = x.group_label ?? null;
+    if (!g || g !== prev) { letter++; n = 0; }
+    prev = g;
+    x.label = `${LETTER_RUN[Math.min(letter, LETTER_RUN.length - 1)]}${++n}`;
+  }
   return list;
 }
+const LETTER_RUN = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';

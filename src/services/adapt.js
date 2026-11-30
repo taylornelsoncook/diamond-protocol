@@ -101,7 +101,7 @@ function insert(ctx, a, { kind, detail }, { by = null } = {}) {
 // Check one athlete now (after a workout is logged, or from the hourly job); answers what was suggested or applied.
 export function checkAthlete(ctx, clientId, { by = null } = {}) {
   if (mode(ctx) === 'off') return [];
-  const a = ctx.db.get('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.client_id = ? AND a.active = 1 AND c.archived_at IS NULL', clientId);
+  const a = ctx.db.get('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.client_id = ? AND a.active = 1 AND c.archived_at IS NULL AND c.adaptive_off = 0', clientId);
   if (!a) return [];
   return evaluate(ctx, a).map((s) => insert(ctx, a, s, { by }));
 }
@@ -110,7 +110,7 @@ export function runAdapt(ctx) {
   if (mode(ctx) === 'off') return { skipped: 'off' };
   const hour = Number(new Intl.DateTimeFormat('en-US', { timeZone: tz(ctx), hour: 'numeric', hourCycle: 'h23' }).format(new Date(ctx.now())));
   if (hour < 6) return { skipped: 'night' };
-  const rows = ctx.db.all('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.active = 1 AND c.archived_at IS NULL');
+  const rows = ctx.db.all('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.active = 1 AND c.archived_at IS NULL AND c.adaptive_off = 0');
   let suggested = 0, applied = 0;
   const programs = new Map();
   for (const a of rows) {
@@ -119,6 +119,28 @@ export function runAdapt(ctx) {
   }
   return { athletes: rows.length, suggested, applied };
 }
+// Adaptive programming on or off for one athlete (version 102; owners and coaches, the client page's Training tab).
+// Off: nothing new is suggested or made for them (progression steps and the adaptive plan), and whatever is waiting is
+// dismissed, so Today clears at once. Steps already approved and changes already made stay until a coach undoes them.
+export function setAdaptive(ctx, clientId, on, user) {
+  const c = ctx.db.get('SELECT id, name, adaptive_off FROM clients WHERE id = ?', String(clientId ?? ''));
+  if (!c) throw notFound('Athlete');
+  if (typeof on !== 'boolean') throw badRequest('Say on: true or on: false.');
+  let dismissed = { progressions: 0, plan_adjustments: 0 };
+  ctx.db.tx(() => {
+    ctx.db.run('UPDATE clients SET adaptive_off = ? WHERE id = ?', on ? 0 : 1, c.id);
+    if (!on) {
+      const by = `${user?.name ?? 'coach'} (adaptive programming off)`, now = ctx.now();
+      dismissed = {
+        progressions: +ctx.db.run(`UPDATE progressions SET status = 'dismissed', decided_at = ?, decided_by = ? WHERE client_id = ? AND status = 'suggested'`, now, by, c.id).changes,
+        plan_adjustments: +ctx.db.run(`UPDATE plan_adjustments SET status = 'dismissed', decided_at = ?, decided_by = ? WHERE client_id = ? AND status = 'suggested'`, now, by, c.id).changes
+      };
+    }
+  });
+  return { client_id: c.id, adaptive: on, dismissed };
+}
+export const adaptiveFor = (ctx, clientId) => !ctx.db.get('SELECT adaptive_off FROM clients WHERE id = ?', clientId)?.adaptive_off;
+
 // Approve: the change is made on the athlete's calendar and remembered for Undo.
 export function apply(ctx, id, user) {
   const r = row(ctx, id);

@@ -309,7 +309,9 @@ export function dashboard(ctx, { role = 'owner', userId = null } = {}) {
   // Progression steps suggested from logged sets: owners and coaches approve them.
   if (role !== 'front_desk') {
     const ps = db.all(`SELECT p.id, p.client_id, p.exercise_id, c.name, e.name AS exercise_name, p.kind, p.amount FROM progressions p JOIN clients c ON c.id = p.client_id JOIN exercises e ON e.id = p.exercise_id WHERE p.status = 'suggested' AND c.archived_at IS NULL ORDER BY p.created_at`);
-    if (ps.length) waiting.unshift({ kind: 'progressions', count: ps.length, items: ps.slice(0, 4).map((x) => ({ id: x.id, client_id: x.client_id, name: x.name, exercise_name: x.exercise_name, slot: slotOf(ctx, x.client_id, x.exercise_id), text: x.kind === 'weight' ? `+${x.amount} lb` : x.kind === 'reps' ? `+${x.amount} rep${x.amount === 1 ? '' : 's'} a set` : `+${x.amount} set${x.amount === 1 ? '' : 's'}` })) });
+    // Grouped by athlete (version 102), so 65 suggestions for one athlete read as one line with Approve all / Not yet.
+    const byAthlete = [...ps.reduce((m, x) => m.set(x.client_id, { client_id: x.client_id, name: x.name, count: (m.get(x.client_id)?.count ?? 0) + 1 }), new Map()).values()].sort((a, b) => b.count - a.count);
+    if (ps.length) waiting.unshift({ kind: 'progressions', count: ps.length, athletes: byAthlete.slice(0, 8), athlete_count: byAthlete.length, items: ps.slice(0, 4).map((x) => ({ id: x.id, client_id: x.client_id, name: x.name, exercise_name: x.exercise_name, slot: slotOf(ctx, x.client_id, x.exercise_id), text: x.kind === 'weight' ? `+${x.amount} lb` : x.kind === 'reps' ? `+${x.amount} rep${x.amount === 1 ? '' : 's'} a set` : `+${x.amount} set${x.amount === 1 ? '' : 's'}` })) });
   }
   // The start-up questions (version 67): athletes who started a program on their own this week, and answers waiting on a coach.
   if (role !== 'front_desk') {

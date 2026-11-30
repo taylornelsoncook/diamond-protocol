@@ -34,7 +34,7 @@ export function hit(sets, slot, applied = null) {
 
 // After a log is saved: look at each exercise it covered and suggest where two hits in a row earn a step.
 export function suggestAfterLog(ctx, client, logId) {
-  if (mode(ctx) === 'off') return [];
+  if (mode(ctx) === 'off' || !adaptiveOn(ctx, client.id)) return [];
   const rows = ctx.db.all(`SELECT DISTINCT s.exercise_id, s.workout_exercise_id, e.name, e.category FROM workout_sets s JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = ? AND s.exercise_id IS NOT NULL`, logId);
   const out = [];
   for (const r of rows) {
@@ -92,6 +92,46 @@ export function slotOf(ctx, clientId, exerciseId) {
   if (!hit) return null;
   const day = slotLabels(ctx.db.all('SELECT id, group_label FROM workout_exercises WHERE workout_id = ? ORDER BY position, rowid', hit.workout_id));
   return { program_id: hit.program_id, program_name: hit.program_name, week: hit.week, day: hit.day, workout_id: hit.workout_id, workout_exercise_id: hit.id, label: day.find((x) => x.id === hit.id)?.label ?? null };
+}
+
+// ---------- Adaptive programming on or off, per athlete (version 102) ----------
+// Owner's ask: "an option in an athlete's training profile to turn off adaptive programming, so I don't get 65
+// notifications to increase reps per set in the warm up". On by default. Off means nothing new is suggested or made for
+// that athlete alone: no progression steps (this file) and no adaptive-plan changes (adapt.js checkAthlete and runAdapt).
+// Turning it off also clears what is still waiting (open suggestions are dismissed, decided_by "Adaptive programming
+// off"), so Today empties at once. Steps and changes already approved stay, each with its own Undo; the business-wide
+// settings (progression_mode, adapt_mode) are untouched.
+export const OFF_BY = 'Adaptive programming off';
+export function adaptiveOn(ctx, clientId) { return !ctx.db.get('SELECT adaptive_off FROM clients WHERE id = ?', clientId)?.adaptive_off; }
+export function adaptiveView(ctx, clientId) {
+  const c = ctx.db.get('SELECT id, adaptive_off FROM clients WHERE id = ?', v.str(clientId, 'client_id'));
+  if (!c) throw notFound('Athlete');
+  return { on: !c.adaptive_off, progression_mode: mode(ctx), adapt_mode: MODES.includes(getSetting(ctx, 'adapt_mode')) ? getSetting(ctx, 'adapt_mode') : 'suggest' };
+}
+export function setAdaptive(ctx, clientId, body = {}, user) {
+  const c = ctx.db.get('SELECT id, name, adaptive_off FROM clients WHERE id = ?', v.str(clientId, 'client_id'));
+  if (!c) throw notFound('Athlete');
+  if (typeof body.on !== 'boolean') throw badRequest('Say on: true (adaptive programming on) or on: false (off for this athlete).');
+  const cleared = { progressions: 0, plan_adjustments: 0 };
+  ctx.db.tx(() => {
+    ctx.db.run('UPDATE clients SET adaptive_off = ? WHERE id = ?', body.on ? 0 : 1, c.id);
+    if (!body.on) {
+      const now = ctx.now();
+      cleared.progressions = ctx.db.run(`UPDATE progressions SET status = 'dismissed', decided_at = ?, decided_by = ? WHERE client_id = ? AND status = 'suggested'`, now, OFF_BY, c.id).changes;
+      cleared.plan_adjustments = ctx.db.run(`UPDATE plan_adjustments SET status = 'dismissed', decided_at = ?, decided_by = ? WHERE client_id = ? AND status = 'suggested'`, now, OFF_BY, c.id).changes;
+    }
+  });
+  return { ...adaptiveView(ctx, c.id), cleared };
+}
+// Approve or dismiss every open suggestion for one athlete at once (owner: one tap instead of one per exercise).
+export function decideAll(ctx, clientId, decision, user) {
+  const c = ctx.db.get('SELECT id FROM clients WHERE id = ?', v.str(clientId, 'client_id'));
+  if (!c) throw notFound('Athlete');
+  const d = v.oneOf(String(decision ?? ''), 'decision', ['approve', 'dismiss']);
+  const ids = ctx.db.all(`SELECT id FROM progressions WHERE client_id = ? AND status = 'suggested' ORDER BY created_at`, c.id).map((r) => r.id);
+  const data = [];
+  ctx.db.tx(() => { for (const id of ids) data.push(decide(ctx, id, d, user)); });
+  return { decision: d, count: data.length, data };
 }
 
 // ---------- What applies in the app ----------

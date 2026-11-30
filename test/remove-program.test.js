@@ -157,7 +157,7 @@ test('version 101 upgrades a version 100 database: assignment_skips gains remove
     old.close();
     for (const round of [1, 2]) {
       const d = openDb(file);
-      assert.equal(d.get('PRAGMA user_version').user_version, 101, `round ${round}`);
+      assert.equal(d.get('PRAGMA user_version').user_version, 102, `round ${round}`);
       assert.ok(d.all('PRAGMA table_info(assignment_skips)').some((c) => c.name === 'removed_by'));
       d.close();
     }

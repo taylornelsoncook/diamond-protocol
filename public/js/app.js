@@ -926,7 +926,8 @@ async function viewClient(main, id) {
       role === 'front_desk' ? null : btn('Reset link', (e) => { if (confirm('Issue a new link? The current one stops working.')) busy(e.currentTarget, async () => { await post(`/v1/clients/${id}/app-link`); toast('New app link issued.'); render(); }); }, 'ghost')),
     logs.data.length ? h('div', null, logs.data.slice(0, 5).map(workoutRow)) : null,
     startupBlock(id, first, c, role),
-    role === 'front_desk' || !c.program ? null : adaptBlock(id, first),
+    role === 'front_desk' ? null : adaptiveSwitch(id, first, c),
+    role === 'front_desk' || !c.program || c.adaptive === false ? null : adaptBlock(id, first),
     role === 'front_desk' ? null : progressionsBlock(id, first));
 
   // Profile form. Edits are kept in profileDrafts, so a redraw (a note saved, a check-in) doesn't lose them, and
@@ -1391,6 +1392,24 @@ function gamesPanel(clientId, first, canEdit) {
     api: { plan: () => get(`/v1/clients/${clientId}/game-plan`), add: (b) => post(`/v1/clients/${clientId}/games`, b), update: (gid, b) => patch(`/v1/clients/${clientId}/games/${gid}`, b), remove: (gid) => del(`/v1/clients/${clientId}/games/${gid}`),
       preview: (b) => post(`/v1/clients/${clientId}/games/preview`, b), import: (b) => post(`/v1/clients/${clientId}/games/import`, b) } });
   return panel('Games and game week', { subtitle: `${first}'s games, races and competitions (added here, in the app or by the family). Every day of the training calendar takes a colour from them: green is the workout as written, yellow one set fewer on every exercise, red half the sets; the exercises, reps and weights never change. The rules are on the Programs page.` }, block.el);
+}
+// Adaptive programming for this athlete alone (version 102, owner's ask): off = no progression steps and no
+// adaptive-plan changes are suggested, and the waiting ones are dismissed. Steps already approved stay until undone.
+function adaptiveSwitch(clientId, first, c) {
+  const on = c.adaptive !== false;
+  const box = h('input', { type: 'checkbox', checked: on, 'aria-label': `Adaptive programming for ${first}` });
+  box.addEventListener('change', () => busy(box, async () => {
+    if (!box.checked && !confirm(`Turn adaptive programming off for ${first}? No more step-up or plan suggestions for ${first}, and the ones waiting are dismissed. Steps already approved stay until you undo them.`)) { box.checked = true; return; }
+    const r = await put(`/v1/clients/${clientId}/adaptive`, { on: box.checked });
+    const n = (r.dismissed?.progressions ?? 0) + (r.dismissed?.plan_adjustments ?? 0);
+    toast(box.checked ? `Adaptive programming is on for ${first}.` : `Adaptive programming is off for ${first}.${n ? ` ${n} waiting ${n === 1 ? 'suggestion' : 'suggestions'} dismissed.` : ''}`);
+    render();
+  }));
+  return h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:10px' },
+    h('label', { class: 'row', style: 'gap:10px;align-items:center;min-height:44px;cursor:pointer' }, box, h('span', { class: 'dp-label grow' }, 'Adaptive programming')),
+    h('span', { class: 'small muted' }, on
+      ? `On: step-ups (more weight, reps or sets after two good workouts) and plan changes (a missed week, a minimum week, the next phase early) are suggested for ${first}. Warm-up, cool-down and mobility exercises never get step-ups.`
+      : `Off: ${first} follows the plan as written. Nothing new is suggested for ${first}.`));
 }
 function adaptBlock(clientId, first) {
   const box = h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:10px' });

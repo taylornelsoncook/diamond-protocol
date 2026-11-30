@@ -103,7 +103,8 @@ CREATE TABLE IF NOT EXISTS clients (
   reminder_hour INTEGER,                 -- version 96: the athlete's own hour for the workout reminder (NULL = the business's push_reminder_hour, 0 = off)
   track_set_rpe INTEGER NOT NULL DEFAULT 0,    -- version 99: the athlete's workout settings: record how hard each set was
   track_set_note INTEGER NOT NULL DEFAULT 0,   -- version 99: ... and a note on a set
-  created_by_import TEXT                       -- version 100: the device import (import_batches.id) that made this profile for a new person in the file; staff finish it
+  created_by_import TEXT,                      -- version 100: the device import (import_batches.id) that made this profile for a new person in the file; staff finish it
+  adaptive_off INTEGER NOT NULL DEFAULT 0      -- version 102: adaptive programming off for this athlete: no progression steps and no adaptive-plan changes suggested
 );
 CREATE TABLE IF NOT EXISTS subscriptions (
   id TEXT PRIMARY KEY,

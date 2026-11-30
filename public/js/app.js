@@ -305,6 +305,17 @@ async function viewToday(main) {
       h('div', { class: 'grow stack-tight', style: 'min-width:220px' }, h('span', { class: 'strong' }, `${a.count === 1 ? `${a.items[0].name}'s` : a.count} monthly ${a.count === 1 ? 'report is' : 'reports are'} ready to send`),
         h('span', { class: 'small muted' }, `${new Date(`${a.month}-15T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}: read it, add your line, send it to the parents.`)),
       h('a', { class: 'dp-btn dp-btn--outline', href: `#/programs/monthly?month=${a.month}` }, 'Review'));
+    // Many steps waiting: one line per athlete with one-tap answers for all of theirs (version 102).
+    if (a.kind === 'progressions' && a.count > 1 && a.athletes?.length) return h('div', { class: 'stack-tight' },
+      h('span', { class: 'strong' }, `${a.count} progression steps are waiting for your OK${a.athlete_count > 1 ? `, for ${a.athlete_count} athletes` : ''}`),
+      a.athletes.map((x) => h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
+        h('div', { class: 'grow stack-tight', style: 'min-width:200px' }, h('span', { class: 'strong' }, `${x.name}: ${x.count} ${x.count === 1 ? 'step' : 'steps'}`), h('span', { class: 'small muted' }, 'Two workouts in a row hit every set at the top of the range.')),
+        h('div', { class: 'row wrap', style: 'gap:6px' },
+          btn('Approve all', (e) => { if (x.count > 1 && !confirm(`Approve all ${x.count} steps for ${first(x.name)}?`)) return; busy(e.currentTarget, async () => { await post(`/v1/clients/${x.client_id}/progressions/decide-all`, { decision: 'approve' }); toast(`${x.count} ${x.count === 1 ? 'step' : 'steps'} approved for ${first(x.name)}.`); refresh(); }); }, 'outline'),
+          btn('Not yet to all', (e) => busy(e.currentTarget, async () => { await post(`/v1/clients/${x.client_id}/progressions/decide-all`, { decision: 'dismiss' }); toast('Dismissed. Two more good workouts bring each one back.'); refresh(); }), 'ghost'),
+          h('a', { class: 'dp-btn dp-btn--ghost', href: `#/clients/${x.client_id}?tab=training` }, 'Review')))),
+      a.athlete_count > a.athletes.length ? h('span', { class: 'small muted' }, `And ${a.athlete_count - a.athletes.length} more athletes.`) : null,
+      h('span', { class: 'small muted' }, 'Too many for one athlete? Turn adaptive programming off on their Training tab.'));
     if (a.kind === 'progressions') return h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
       h('div', { class: 'grow stack-tight', style: 'min-width:220px' }, h('span', { class: 'strong' }, a.count === 1 ? `${a.items[0].name} is ready for ${a.items[0].text} on ${a.items[0].exercise_name}` : `${a.count} progression steps are waiting for your OK`),
         h('span', { class: 'small muted' }, a.count === 1 ? 'Two workouts in a row hit every set at the top of the range.' : a.items.map((x) => `${x.name}: ${x.text} ${x.exercise_name}`).join(' · '))),
@@ -926,6 +937,7 @@ async function viewClient(main, id) {
       role === 'front_desk' ? null : btn('Reset link', (e) => { if (confirm('Issue a new link? The current one stops working.')) busy(e.currentTarget, async () => { await post(`/v1/clients/${id}/app-link`); toast('New app link issued.'); render(); }); }, 'ghost')),
     logs.data.length ? h('div', null, logs.data.slice(0, 5).map(workoutRow)) : null,
     startupBlock(id, first, c, role),
+    role === 'front_desk' ? null : adaptiveSwitch(id, first, c),
     role === 'front_desk' || !c.program ? null : adaptBlock(id, first),
     role === 'front_desk' ? null : progressionsBlock(id, first));
 
@@ -1392,6 +1404,30 @@ function gamesPanel(clientId, first, canEdit) {
       preview: (b) => post(`/v1/clients/${clientId}/games/preview`, b), import: (b) => post(`/v1/clients/${clientId}/games/import`, b) } });
   return panel('Games and game week', { subtitle: `${first}'s games, races and competitions (added here, in the app or by the family). Every day of the training calendar takes a colour from them: green is the workout as written, yellow one set fewer on every exercise, red half the sets; the exercises, reps and weights never change. The rules are on the Programs page.` }, block.el);
 }
+// Adaptive programming on or off for this athlete alone (version 102, owner's ask: "turn off adaptive programming ...
+// so I won't get 65 notifications to increase reps per set in the warm up"). On by default. Off: no progression steps
+// and no adaptive-plan changes are suggested for them, and what's waiting is cleared; approved ones keep their Undo.
+function adaptiveSwitch(clientId, first, c) {
+  const on = c.adaptive !== false;
+  const tick = h('input', { type: 'checkbox', checked: on, 'aria-describedby': `adaptive-hint-${clientId}` });
+  tick.addEventListener('change', () => {
+    const want = tick.checked;
+    if (!want && !confirm(`Turn adaptive programming off for ${first}? No more progression steps or plan changes are suggested for ${first}, and the ones waiting are cleared. Steps already approved stay (each has its own Undo).`)) { tick.checked = true; return; }
+    busy(tick, async () => {
+      try {
+        const r = await patch(`/v1/clients/${clientId}/adaptive`, { on: want });
+        const n = (r.cleared?.progressions ?? 0) + (r.cleared?.plan_adjustments ?? 0);
+        toast(want ? `Adaptive programming is on for ${first}.` : `Adaptive programming is off for ${first}.${n ? ` ${n} waiting ${n === 1 ? 'suggestion' : 'suggestions'} cleared.` : ''}`);
+        render();
+      } catch (e) { tick.checked = !want; throw e; }
+    });
+  });
+  return h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:10px' },
+    h('label', { class: 'row', style: 'gap:8px;align-items:center;min-height:44px;cursor:pointer' }, tick, h('span', { class: 'dp-label' }, 'Adaptive programming')),
+    h('span', { class: 'small muted', id: `adaptive-hint-${clientId}` }, on
+      ? `On: ${first}'s logged sets suggest progression steps and the calendar can suggest plan changes. Turn it off to stop those suggestions for ${first} only.`
+      : `Off for ${first}: no progression steps or plan changes are suggested. The program runs exactly as written, plus any step you add by hand.`));
+}
 function adaptBlock(clientId, first) {
   const box = h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:10px' });
   const draw = async () => {
@@ -1428,6 +1464,9 @@ function progressionsBlock(clientId, first) {
     const amount = input({ type: 'number', value: '5', step: '1', min: '-100', max: '100', style: 'max-width:90px', 'aria-label': 'How much' });
     fill(box, h('span', { class: 'dp-label' }, 'Progression'),
       h('span', { class: 'small muted' }, `Two workouts in a row hitting every set at the top of the rep range suggest a step for ${first} alone; the plan itself doesn't change. Approved steps show in the app on top of the plan.`),
+      open.length > 1 ? h('div', { class: 'row wrap', style: 'gap:6px' },
+        btn(`Approve all ${open.length}`, (e) => { if (!confirm(`Approve all ${open.length} steps for ${first}?`)) return; busy(e.currentTarget, async () => { await post(`/v1/clients/${clientId}/progressions/decide-all`, { decision: 'approve' }); toast(`${open.length} steps approved for ${first}.`); draw(); }); }, 'secondary'),
+        btn('Not yet to all', (e) => busy(e.currentTarget, async () => { await post(`/v1/clients/${clientId}/progressions/decide-all`, { decision: 'dismiss' }); toast('Dismissed.'); draw(); }), 'ghost')) : null,
       open.map((p) => h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
         h('div', { class: 'grow stack-tight', style: 'min-width:200px' }, h('span', { class: 'strong' }, `${p.exercise_name}: ${p.text}`), h('span', { class: 'small muted' }, `Hit ${p.basis?.target ?? 'the target'} twice${p.basis?.sets?.length ? `, last time ${p.basis.sets.map((s) => (s.weight ? `${s.weight}×${s.reps}` : s.reps)).join(', ')}` : ''}. Suggested ${ago(p.created_at).toLowerCase()}.`)),
         h('div', { class: 'row wrap', style: 'gap:6px' }, btn('Approve', (e) => busy(e.currentTarget, async () => { await post(`/v1/progressions/${p.id}/approve`); toast(`${first} steps up ${p.text} on ${p.exercise_name}.`); draw(); }), 'primary'),

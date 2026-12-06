@@ -32,9 +32,6 @@ export function hit(sets, slot, applied = null) {
   return sets.every((s) => s.reps != null && s.reps >= target);
 }
 
-// Adaptive programming off for one athlete (version 102, owner's ask: "an option in an athlete's training profile to
-// turn off adaptive programming"): no progression steps and no adaptive-plan changes are suggested for them.
-export const adaptiveOff = (ctx, clientId) => !!ctx.db.get('SELECT adaptive_off FROM clients WHERE id = ?', clientId)?.adaptive_off;
 // Warm-up, cool-down and mobility work never earns a step (owner: 65 suggestions to add reps in the warm-up): an
 // exercise in a block named that way, or an exercise the library calls mobility (its movement tag or category).
 const EASY_BLOCK = /warm|cool|mobility|activation|prep|primer|stretch|recovery/i;
@@ -43,7 +40,8 @@ export const isWarmup = (r) => EASY_BLOCK.test(String(r.block_name ?? '')) || r.
 // After a log is saved: look at each exercise it covered and suggest where two hits in a row earn a step.
 export function suggestAfterLog(ctx, client, logId) {
   if (mode(ctx) === 'off' || !adaptiveOn(ctx, client.id)) return [];
-  const rows = ctx.db.all(`SELECT DISTINCT s.exercise_id, s.workout_exercise_id, e.name, e.category FROM workout_sets s JOIN exercises e ON e.id = s.exercise_id WHERE s.workout_log_id = ? AND s.exercise_id IS NOT NULL`, logId);
+  const rows = ctx.db.all(`SELECT DISTINCT s.exercise_id, s.workout_exercise_id, e.name, e.category, e.movement, b.name AS block_name FROM workout_sets s JOIN exercises e ON e.id = s.exercise_id
+    LEFT JOIN workout_exercises we ON we.id = s.workout_exercise_id LEFT JOIN workout_blocks b ON b.id = we.block_id WHERE s.workout_log_id = ? AND s.exercise_id IS NOT NULL`, logId);
   const out = [];
   for (const r of rows) {
     if (isWarmup(r)) continue;

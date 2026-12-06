@@ -189,7 +189,6 @@ export function getClient(ctx, id, { withSecrets = false, role = 'owner' } = {})
       siblings: ctx.db.all('SELECT id, name FROM clients WHERE family_id = ? AND id != ? ORDER BY name', fam.id, id) };
   }
   c.workouts_completed = ctx.db.get('SELECT COUNT(*) AS n FROM workout_logs WHERE client_id = ?', id).n;
-  c.adaptive = !extra.adaptive_off;                                  // adaptive programming on for this athlete (version 102: progression steps and the adaptive plan)
   // Made for a new person in a device file (version 100): staff finish it (a parent, contact details, the waiver) before
   // anyone signs in or is messaged. Done once it has a family or its own email.
   if (extra.created_by_import) {

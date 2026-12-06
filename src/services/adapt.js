@@ -101,7 +101,7 @@ function insert(ctx, a, { kind, detail }, { by = null } = {}) {
 // Check one athlete now (after a workout is logged, or from the hourly job); answers what was suggested or applied.
 export function checkAthlete(ctx, clientId, { by = null } = {}) {
   if (mode(ctx) === 'off') return [];
-  const a = ctx.db.get('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.client_id = ? AND a.active = 1 AND c.archived_at IS NULL AND c.adaptive_off = 0', clientId);
+  const a = ctx.db.get('SELECT a.* FROM assignments a JOIN clients c ON c.id = a.client_id WHERE a.client_id = ? AND a.active = 1 AND c.archived_at IS NULL AND c.adaptive_off = 0', clientId);   // adaptive programming off for the athlete (version 102): nothing
   if (!a) return [];
   return evaluate(ctx, a).map((s) => insert(ctx, a, s, { by }));
 }

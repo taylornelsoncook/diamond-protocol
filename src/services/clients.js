@@ -15,7 +15,7 @@ import { tagger } from './profiletags.js';
 import { priceSql, lockSql, listFor as locksFor } from './pricelocks.js';
 
 const LIST_SQL = `
-  SELECT c.id, c.athlete_id, c.name, c.email, c.phone, c.created_at, c.created_by_import, c.training_type, c.archived_at, c.archived_by, c.family_id, f.name AS family_name, c.birth_date, c.sport,
+  SELECT c.id, c.athlete_id, c.name, c.email, c.phone, c.created_at, c.created_by_import, c.training_type, c.adaptive_off, c.archived_at, c.archived_by, c.family_id, f.name AS family_name, c.birth_date, c.sport,
     c.school, c.grad_year, TRIM(COALESCE(c.medical_notes, '')) != '' AS medical, f.waiver_version,
     (SELECT GROUP_CONCAT(x, char(30)) FROM (SELECT g.name || char(31) || g.email || char(31) || COALESCE(g.phone, '') AS x FROM guardians g WHERE g.family_id = c.family_id ORDER BY g.is_primary DESC, g.created_at)) AS parent_list,
     MAX(COALESCE((SELECT MAX(k.created_at) FROM check_ins k WHERE k.client_id = c.id), ''), COALESCE((SELECT MAX(g.created_at) FROM open_gym_visits g WHERE g.client_id = c.id), '')) AS last_check_in_at,   -- desk check-ins and open gym (version 91)
@@ -44,6 +44,7 @@ const shape = (r, waiverVersion = 1, role = 'owner') => ({
   family: r.family_id ? { id: r.family_id, name: r.family_name } : null,
   birth_date: r.birth_date ?? null, sport: r.sport ?? null,
   training_type: r.training_type ?? null,
+  adaptive: !r.adaptive_off,   // version 102: adaptive programming on for this athlete (progression.js setAdaptive)
   status: r.subscription_status ?? 'none',
   subscription: r.subscription_id ? {
     id: r.subscription_id, status: r.subscription_status, plan_id: r.plan_id, plan_name: r.plan_name,

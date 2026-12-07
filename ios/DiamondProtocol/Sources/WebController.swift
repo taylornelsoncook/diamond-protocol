@@ -89,7 +89,7 @@ final class WebController: NSObject, ObservableObject {
         isOffline = false
         if let url = lastRequested ?? webView.url { load(url) } else { start() }
     }
-    func reload() { webView.url == nil ? start() : webView.reload() }
+    func reload() { if webView.url == nil { start() } else { webView.reload() } }
     @objc private func pulled() { webView.reload(); DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { self.refresh.endRefreshing() } }
 
     // MARK: Signed in? (asked after each page loads; registering for push follows the person)

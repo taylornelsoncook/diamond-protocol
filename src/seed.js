@@ -42,7 +42,7 @@ const jordan = createUser(ctx, { email: 'jordan@diamondprotocol.local', name: 'J
 const plans = {
   coach: billing.createPlan(ctx, { name: '1:1 Online Coaching', price_cents: 14900, trial_days: 7 }),
   hybrid: billing.createPlan(ctx, { name: 'Hybrid Coaching', price_cents: 24900, trial_days: 7 }),
-  program: billing.createPlan(ctx, { name: 'Program Only', price_cents: 3900, trial_days: 7 })
+  program: billing.createPlan(ctx, { name: 'Program Only', price_cents: 3900, trial_days: 7, app_only: true })
 };
 
 // Sample demo videos are placeholders: replace video_url with your own recordings.

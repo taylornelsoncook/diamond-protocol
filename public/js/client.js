@@ -1,4 +1,5 @@
 import { h, fill, toast, busy, videoEmbed, playIcon, btn } from './ui.js';
+import { inApp, openAppSettings } from './native-bridge.js';
 import { createEngage, ENGAGE_TABS, tabIcon, engageDots } from './engage-view.js';
 import { athleteSprint } from './sprint-ui.js';
 import { athleteGroups } from './groups-ui.js';
@@ -153,6 +154,7 @@ function renderProfile(where) {
     reminderPanel(),
     signInPanel(),
     devicesPanel(),
+    inApp() ? h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'This app'), h('p', { class: 'dp-panel-sub' }, 'Notifications, Face ID, and deleting your account.'), btn('App settings', () => openAppSettings(), 'secondary')) : null,
     h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, 'Everything you did'), h('p', { class: 'dp-panel-sub' }, 'Workouts, results, maxes, sprint reps, form checks, check-ins, sessions, badges and reading, newest first.'),
       timelineBlock((p) => api('GET', p), '/app/api/timeline', { empty: 'Nothing here yet. Log a workout or check in and it lands here.' })),
     links);
@@ -427,7 +429,7 @@ function drawRest() {
 // the first program is ready, or a workout is on today. Shown until both are done, then folded away (Settings keeps it).
 let installPrompt = null, swReg = null, pushState = null;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installPrompt = e; if (state.home && state.tab === 'workout' && !editing()) render(); });
-if ('serviceWorker' in navigator && !embedded) navigator.serviceWorker.register('/sw.js', { scope: '/app' }).then((r) => { swReg = r; }).catch(() => {});
+if ('serviceWorker' in navigator && !embedded && !inApp()) navigator.serviceWorker.register('/sw.js', { scope: '/app' }).then((r) => { swReg = r; }).catch(() => {});
 const standalone = () => window.matchMedia?.('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !window.MSStream;
 const pushSupported = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
@@ -457,7 +459,7 @@ async function pushOff() {
   pushState = null;
 }
 function installCard(home) {
-  if (embedded || !home?.client) return null;
+  if (embedded || inApp() || !home?.client) return null;   // the iPhone app has its own notifications
   const hide = store.get('dp_install_hidden') === true;
   const box = h('div', { class: 'dp-panel stack-tight su-install', hidden: true });
   (async () => {

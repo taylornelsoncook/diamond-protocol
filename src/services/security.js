@@ -20,6 +20,7 @@ const OWNER_ONLY = [
   /^\/v1\/coaches\/:id\/calendar-feed$/,   // a calendar link per coach, made by the owner
   /^\/v1\/clients\/:id\/visits\/carry-over$/, /^\/v1\/visit-carryovers(\/|$)/,   // carried-over membership sessions (version 88): the owner's agreement
   /^\/v1\/clients\/:id\/prepaid\/adjust$/,   // the prepaid balance (version 95): only the owner changes it by hand
+  /^\/v1\/native(\/|$)/,   // the iPhone app (version 103): Apple push setup and devices are the owner's
   /^\/v1\/vbt\/(waiting|imports?)(\/|$)/   // bar speed (version 81, owner decision): connecting, importing and linking are the owner's; coaches read the data
 ];
 // The owner changes these; others may read them (message templates for one-to-one emails and texts).

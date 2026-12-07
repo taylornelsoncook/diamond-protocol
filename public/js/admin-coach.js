@@ -481,14 +481,14 @@ function rolesTable() {
 // =====================================================================================================================
 // Settings. Everyone sees the exercise library; the other tabs are the owner's (the server refuses them to staff anyway).
 // =====================================================================================================================
-const SETTINGS_TABS = [['exercises', 'Exercise library'], ['wearables', 'Wearables'], ['staff', 'Staff'], ['tags', 'Profile tags'], ['security', 'Security'], ['backups', 'Backups & jobs'], ['requests', 'Data requests'], ['activity', 'Activity report']];
+const SETTINGS_TABS = [['exercises', 'Exercise library'], ['wearables', 'Wearables'], ['staff', 'Staff'], ['tags', 'Profile tags'], ['iphone', 'iPhone app'], ['security', 'Security'], ['backups', 'Backups & jobs'], ['requests', 'Data requests'], ['activity', 'Activity report']];
 export async function viewSettings(main) {
   const owner = me()?.role === 'owner', coach = me()?.role === 'coach';
   const list = owner ? SETTINGS_TABS : coach ? SETTINGS_TABS.slice(0, 2) : SETTINGS_TABS.slice(0, 1);   // coaches bring in data too; front desk sees the library
   const asked = queryOf().get('tab') === 'import' ? 'wearables' : queryOf().get('tab');   // the old Data import tab's links land on Wearables
   let current = list.some(([k]) => k === asked) ? asked : 'exercises';
   const body = h('div', { id: 'tab-panel', role: 'tabpanel', class: 'stack', style: 'margin-top:16px' });
-  const loaders = { exercises: async (box) => fill(box, await exerciseLibrary()), wearables: wearablesTab, staff: staffTab, tags: tagsTab, security: securityTab, backups: backupsTab, requests: async (box) => fill(box, requestsPanel(await get('/v1/data-requests'))), activity: activityTab };
+  const loaders = { exercises: async (box) => fill(box, await exerciseLibrary()), wearables: wearablesTab, staff: staffTab, tags: tagsTab, iphone: iphoneTab, security: securityTab, backups: backupsTab, requests: async (box) => fill(box, requestsPanel(await get('/v1/data-requests'))), activity: activityTab };
   let loading = 0;
   async function loadTab() {
     const n = ++loading;
@@ -581,6 +581,23 @@ async function wearablesTab(box) {
         ...(p.problems ?? []).map((t) => h('span', { class: 'small warn-text' }, t)),
         h('span', { class: 'small muted' }, 'Redirect address to register with them: ', h('code', { style: 'user-select:all' }, p.redirect_uri))))),
       h('p', { class: 'small muted', style: 'margin:0' }, 'Apple Health and Garmin don\'t offer this kind of link, so they can\'t be connected.'))));
+}
+
+// The iPhone app (version 103, services/native.js): Apple push and what the app does with digital sales.
+async function iphoneTab(box) {
+  const [st, settings] = await Promise.all([get('/v1/native/status'), get('/v1/settings')]);
+  const APNS = { ready: ['good-text', 'Apple push is set up. Phones with the app get notifications.'], problem: ['warn-text', 'Apple push is set in Render but something is wrong:'], simulated: ['muted', 'Apple push is simulated until the key from your Apple Developer account is in Render (APNS_KEY, APNS_KEY_ID, APNS_TEAM_ID). Notifications still land in the app\'s list.'] };
+  const [cls, text] = APNS[st.apns];
+  const choice = (value, label, hint) => h('label', { class: 'row small', style: 'gap:10px;align-items:flex-start;min-height:44px' },
+    h('input', { type: 'radio', name: 'iphone-sales', value, checked: (settings.iphone_digital_sales ?? 'hidden') === value, onChange: (e) => busy(e.currentTarget.parentElement, async () => { await patch('/v1/settings', { iphone_digital_sales: value }); toast('Saved.'); }) }),
+    h('span', { class: 'stack-tight' }, h('span', { class: 'strong' }, label), h('span', { class: 'muted' }, hint)));
+  fill(box,
+    panel('Notifications on iPhone', { subtitle: 'Parents get their athletes\' notifications; athletes signed in with their own email get their own. The push itself only says "You have a new notification"; the phone fetches the words from us.' },
+      h('p', { class: `small ${cls}`, style: 'margin:0' }, text), ...(st.problems ?? []).map((t) => h('p', { class: 'small warn-text', style: 'margin:0' }, t)),
+      h('p', { class: 'small muted', style: 'margin:0' }, `${st.devices} ${st.devices === 1 ? 'phone' : 'phones'} registered (${st.parent_devices} parents')${st.failing ? `, ${st.failing} not answering` : ''}. App ID: ${st.bundle_id}.`)),
+    panel('Programs, courses and app-only plans', { subtitle: 'Apple treats these as digital goods. Sessions, packs, camps and in-person memberships are sold in the app as usual.' },
+      choice('hidden', 'Hide them in the iPhone app', 'Nothing digital is offered in the app. Anything bought on the website still works there.'),
+      choice('link', 'Show a Buy on our website button', 'Opens Safari to buy. Allowed only for apps on the United States App Store; set the app\'s availability to the United States only in App Store Connect first.')));
 }
 
 async function staffTab(box) {

@@ -7,6 +7,10 @@ import { formChecksBlock } from './formchecks-ui.js';
 import { timelineBlock } from './timeline-ui.js';
 import { feedBlock } from './feed-ui.js';
 import { gamesBlock } from './games-ui.js';
+import { inApp, openAppSettings, openExternal, beforeSignOut, tell } from './native-bridge.js';
+// Inside the iPhone app its own tab bar replaces the page's: the page says which tabs there are and which is open, and
+// the app calls window.dpTab(key) when one is tapped.
+if (inApp()) document.documentElement.classList.add('dp-native');
 wearableReturnNotice();
 
 // ---------- API ----------
@@ -39,6 +43,7 @@ const store = { get: (k) => { try { return localStorage.getItem(k); } catch { re
 const cardName = (c) => `${(c.brand || 'Card').replace(/^./, (x) => x.toUpperCase())} ending ${c.last4}`;
 const expText = (exp) => (exp ? `${exp.slice(5)}/${exp.slice(2, 4)}` : null);
 const go = (tab, opts = {}) => { Object.assign(state, opts, { tab }); render(); };
+window.dpTab = (tab) => { if (['home', 'book', 'progress', 'programs', 'family'].includes(tab) && (state.me || state.session)) go(tab); };
 const copy = async (text, what = 'Copied.') => { try { await navigator.clipboard.writeText(text); toast(what); } catch { prompt('Copy this:', text); } };
 
 async function boot() {
@@ -119,6 +124,7 @@ function icon(d) {
 }
 function tabBar(only = null) {
   const tabs = [['home', 'Home', ['M3 11l9-7 9 7', 'M5 10v10h14V10']], ['book', 'Book', ['M4 6h16v14H4z', 'M4 10h16', 'M8 3v4', 'M16 3v4']], ['progress', 'Progress', ['M4 19l5-6 4 3 7-9', 'M4 19h16']], ['programs', 'Programs', ['M4 5h16', 'M4 12h16', 'M4 19h10']], ['family', 'Family', ['M8 11a3 3 0 100-6 3 3 0 000 6z', 'M16 11a3 3 0 100-6 3 3 0 000 6z', 'M2 20c0-3 3-5 6-5s6 2 6 5', 'M14 15c3 0 8 1 8 5']]].filter(([k]) => !only || only.includes(k));
+  tell('tabs', { tabs: tabs.map(([k, label]) => ({ key: k, label })), current: state.tab });
   return h('nav', { class: 'p-tabs', 'aria-label': 'Sections' }, tabs.map(([k, label, d]) => h('button', { type: 'button', class: 'p-tab', 'aria-current': state.tab === k ? 'page' : null, onClick: () => { state.tab = k; render(); } }, icon(d), label)));
 }
 
@@ -210,6 +216,7 @@ async function offerCard(cents, reason, back = 'book') {
 
 // ---------- Sign in ----------
 function renderSignIn() {
+  tell('tabs', { tabs: [], current: null }); // the iPhone app's bottom bar goes away until someone signs in
   const main = h('main', { class: 'p-wrap', style: 'min-height:100vh;justify-content:center' });
   const email = input({ type: 'email', autocomplete: 'email', inputmode: 'email', required: true, value: store.get('dp_parent_email') ?? '' });
   const remember = h('input', { type: 'checkbox', checked: store.get('dp_parent_email') != null });
@@ -974,6 +981,9 @@ async function viewPrograms(main) {
         toast(`${x.title} is in ${a.first_name}'s app now. We emailed you the link.`); await afterBuy(x);
       }, 'programs', x.fee_cents));
   };
+  // The iPhone app (Apple's rules on digital goods): programs and courses aren't sold there. With the owner's 'link'
+  // choice, one button opens the website in Safari to buy; what's already bought shows in the app as usual.
+  const onWeb = shop.hidden_in_app && shop.buy_on_website ? panel('Online programs & courses', { subtitle: 'Programs and courses are sold on our website. What you buy there shows up here.' }, btn('Buy on our website', () => openExternal(shop.buy_on_website), 'secondary')) : null;
   const onlinePanel = shop.items.length ? panel('Online programs & courses', { subtitle: `Pay once and ${a.first_name} gets it in their app. No membership needed.` }, shop.items.map(onlineRow)) : null;
 
   // A family that just signed up: the packs and memberships come first, under a welcome, so they pick one and buy it.
@@ -982,7 +992,7 @@ async function viewPrograms(main) {
     h('h2', { class: 'dp-panel-title' }, `Welcome, ${f.name}!`),
     h('p', { class: 'muted', style: 'margin:0' }, `Your account is ready. Choose what fits ${a.first_name} below: a membership covers every group class and holds a standing spot, a pack is a set of sessions to use when you like. We'll ask for a card when you buy.${f.waiver.signed ? '' : ' The waiver is on the Family tab; it\'s needed before the first session.'}`),
     h('div', { class: 'row wrap' }, f.waiver.signed ? null : btn('Sign the waiver', () => go('family', { focus: 'waiver' }), 'outline'), btn('Not now', () => { state.welcome = false; render(); }, 'ghost'))) : null;
-  fill(main, top('Programs'), fresh ? null : banners(), athleteChips(() => render({ keepScroll: true })), welcomePanel, cardLine, prepaidLine, state.buy ? onlinePanel : null, fresh ? storePanel : null, memPanel, signInPanel(), campPanel, groupPanel, fresh ? null : storePanel, state.buy ? null : onlinePanel);
+  fill(main, top('Programs'), fresh ? null : banners(), athleteChips(() => render({ keepScroll: true })), welcomePanel, cardLine, prepaidLine, state.buy ? onlinePanel : null, fresh ? storePanel : null, memPanel, signInPanel(), campPanel, groupPanel, fresh ? null : storePanel, state.buy ? null : onlinePanel, onWeb);
   document.getElementById('buy-pick')?.scrollIntoView({ block: 'center' });
 }
 // Ask to switch plans, pause or cancel: the owner gets it and makes the change.
@@ -1113,8 +1123,8 @@ async function viewFamily(main) {
     h('p', { class: 'small muted' }, h('a', { href: '/terms', target: '_blank' }, 'Terms of service'), ' · ', h('a', { href: '/privacy', target: '_blank' }, 'Privacy policy')));
 
   fill(main, top('Family'), lockNote, back, finish, agreementsPanel, cardPanel, payPanel, waiverPanel, mediaPanel(), h('div', { class: 'dp-label' }, 'Athletes'), athletes, add,
-    parentsPanel(), textsPanel, signInPanel(), devicesPanel(), dataPanel,
-    btn('Sign out', (e) => busy(e.currentTarget, async () => { await post('logout'); state.me = null; state.session = null; render(); }), 'ghost'));
+    parentsPanel(), textsPanel, signInPanel(), devicesPanel(), appPanel(), dataPanel,
+    btn('Sign out', (e) => busy(e.currentTarget, async () => { await beforeSignOut(); await post('logout'); state.me = null; state.session = null; render(); }), 'ghost'));
   if (focus) setTimeout(() => scrollTo(focus === 'card' ? 'fam-card' : focus === 'waiver' ? 'fam-waiver' : focus), 50);
 }
 async function membershipReceipt(id) {
@@ -1226,16 +1236,31 @@ function renderAthleteHome() {
   const head = (title) => h('div', { class: 'p-top' }, h('img', { src: '/brand/mark.png', alt: '' }), h('div', { class: 'stack-tight grow' }, h('div', { class: 'p-title' }, title), h('div', { class: 'small muted' }, s.first_name ? `${s.first_name} · ${s.email}` : s.email)));
   const main = h('main', { class: 'p-wrap' });
   if (state.tab === 'family') {
-    fill(main, head('Family'), signInPanel(), devicesPanel(), btn('Sign out', (e) => busy(e.currentTarget, async () => { await post('logout'); state.session = null; state.tab = 'home'; render(); }), 'ghost'));
+    fill(main, head('Family'), signInPanel(), devicesPanel(), appPanel(), athleteDataPanel(), btn('Sign out', (e) => busy(e.currentTarget, async () => { await beforeSignOut(); await post('logout'); state.session = null; state.tab = 'home'; render(); }), 'ghost'));
   } else {
     const strip = h('nav', { class: 'p-subtabs', 'aria-label': 'Sections' }, ATHLETE_TABS.map(([k, label]) => h('button', { type: 'button', class: 'p-subtab', 'aria-current': which === k ? 'page' : null, onClick: () => { state.homeTab = k; state.tab = 'home'; render(); } }, label)));
     const src = `/app?embed=1${which === 'workout' ? '' : `#${which}`}`;
     fill(main, head(state.tab === 'progress' ? 'Progress' : 'Home'), state.tab === 'progress' ? null : strip,
       h('iframe', { class: 'p-frame', src, title: `Your ${which}`, 'data-athlete': 'me', style: `height:${Math.max(520, (frameHeights.get('me') ?? 0) + 8)}px` }),
-      h('p', { class: 'small muted', style: 'margin:0' }, h('a', { href: '/app', target: '_blank', rel: 'noopener' }, 'Open full screen')));
+      inApp() ? null : h('p', { class: 'small muted', style: 'margin:0' }, h('a', { href: '/app', target: '_blank', rel: 'noopener' }, 'Open full screen')));
   }
   fill(root, main, tabBar(['home', 'progress', 'family']));
   window.scrollTo(0, 0);
+}
+// In the iPhone app only: its own settings (notifications, Face ID, Delete account) are one tap away.
+function appPanel() {
+  if (!inApp()) return null;
+  return panel('This app', { subtitle: 'Notifications, Face ID, and deleting your account.' }, btn('App settings', () => openAppSettings(), 'secondary'));
+}
+// An athlete signed in with their own email: delete their account (Apple requires it in the app; the website has it too).
+function athleteDataPanel() {
+  const box = h('div', { class: 'row wrap' }, btn('Delete my account', (e) => {
+    const note = prompt('We\'ll delete your account and your training data, and email you when it\'s done. Anything we should know? (optional)', '');
+    if (note === null) return;
+    busy(e.currentTarget, async () => { await post('account/delete', { note }); fill(box, h('span', { class: 'small muted' }, 'Deletion requested. We\'ll email you when it\'s done.')); });
+  }, 'ghost'));
+  return panel('Your data', { subtitle: 'Ask us to delete your account and training data.' }, box,
+    h('p', { class: 'small muted' }, h('a', { href: '/terms', target: '_blank' }, 'Terms of service'), ' · ', h('a', { href: '/privacy', target: '_blank' }, 'Privacy policy')));
 }
 // Devices signed in to this account; sign out everywhere else.
 function devicesPanel() {

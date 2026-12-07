@@ -168,6 +168,23 @@ export async function requestDeletion(ctx, guardian, body = {}) {
   await sendEmail(ctx, { to: guardian.email, subject: 'We received your deletion request', text: `We received your request to delete the ${fam.name}'s account and data. We'll email you when it's done.\n\n${getSetting(ctx, 'business_name')}` });
   return listDataRequests(ctx).find((r) => r.id === id);
 }
+// An athlete signed in with their own email asks for their account to be deleted (Apple requires every account that can
+// sign in to the iPhone app to be able to start its deletion from inside the app). It is the same request the owner
+// reviews under Settings → Data requests, for the athlete's family; the owner deletes it there.
+export async function requestAthleteDeletion(ctx, client, body = {}) {
+  if (!client.family_id) throw conflict('Ask your coach to delete your account: it isn\'t part of a family account yet.');
+  const fam = getFamily(ctx, client.family_id);
+  if (ctx.db.get(`SELECT 1 FROM data_requests WHERE family_id = ? AND kind = 'delete' AND status = 'open'`, fam.id)) throw conflict('Your deletion request is already with us. We\'ll email you when it\'s done.');
+  const id = newId('dr');
+  ctx.db.run(`INSERT INTO data_requests (id, family_id, family_name, requested_by, kind, status, note, created_at) VALUES (?, ?, ?, ?, 'delete', 'open', ?, ?)`,
+    id, fam.id, fam.name, `${client.name}${client.email ? ` <${client.email}>` : ''} (athlete)`, v.str(body.note, 'note', { max: 1000, optional: true }), ctx.now());
+  emit(ctx, 'family.deletion_requested', { request_id: id, family_id: fam.id, family_name: fam.name, requested_by: client.name });
+  for (const o of ctx.db.all(`SELECT email FROM users WHERE role = 'owner' AND active = 1`)) {
+    sendEmail(ctx, { to: o.email, subject: `Deletion request: ${fam.name}`, text: `${client.name} (athlete${client.email ? `, ${client.email}` : ''}) asked for their account and data to be deleted from the iPhone app or the portal.\n\nReview it under Settings → Data requests.` }).catch(() => {});
+  }
+  if (client.email) await sendEmail(ctx, { to: client.email, subject: 'We received your deletion request', text: `We received your request to delete your account and data. We'll email you when it's done.\n\n${getSetting(ctx, 'business_name')}` });
+  return listDataRequests(ctx).find((r) => r.id === id);
+}
 export function listDataRequests(ctx, { status } = {}) {
   return ctx.db.all(`SELECT * FROM data_requests ${status ? 'WHERE status = ?' : ''} ORDER BY created_at DESC LIMIT 200`, ...(status ? [status] : []));
 }
@@ -193,6 +210,7 @@ export async function deleteFamilyData(ctx, familyId, { confirm, requestId, acto
       forgetTrainingProfile(ctx, id);
       forgetAdjustments(ctx, id);
       forgetPush(ctx, id);
+      ctx.db.run('DELETE FROM native_devices WHERE client_id = ?', id);   // the iPhone app's push registrations (version 103)
       forgetWeekly(ctx, id);
       forgetBarSpeed(ctx, id);
       for (const t of ['daily_checkins', 'goal_checks', 'message_reads', 'lesson_progress', 'lesson_views', 'lesson_reminders', 'test_targets', 'goals', 'coach_messages', 'lesson_assignments', 'badge_awards', 'quiz_attempts', 'course_certificates', 'progress_notes', 'client_notes', 'report_links', 'athlete_metrics', 'athlete_workouts', 'data_import_replaced', 'data_imports', 'progressions', 'exercise_swaps', 'monthly_reports', 'media_releases']) ctx.db.run(`DELETE FROM ${t} WHERE client_id = ?`, id);
@@ -227,6 +245,7 @@ export async function deleteFamilyData(ctx, familyId, { confirm, requestId, acto
     ctx.db.run(`UPDATE audit_log SET actor_name = NULL WHERE (actor_type = 'parent' AND actor_id IN (SELECT id FROM guardians WHERE family_id = ?)) OR (actor_type = 'athlete' AND actor_id IN (${kids.map(() => '?').join(', ') || 'NULL'}))`, familyId, ...kids);
     ctx.db.run('DELETE FROM profile_claims WHERE family_id = ?', familyId);
     ctx.db.run(`DELETE FROM account_funds WHERE (payer_kind = 'families' AND payer_id = ?) OR client_id IN (${kids.map(() => '?').join(',') || "''"})`, familyId, ...kids);   // the prepaid balance ledger (version 95); the sales stay, without names
+    ctx.db.run('DELETE FROM native_devices WHERE guardian_id IN (SELECT id FROM guardians WHERE family_id = ?)', familyId);
     ctx.db.run('DELETE FROM guardians WHERE family_id = ?', familyId);                            // their portal sessions and calendar feeds go with them
     ctx.db.run(`UPDATE families SET name = 'Deleted family', card_payment_method = NULL, card_brand = NULL, card_last4 = NULL, card_exp = NULL, stripe_customer_id = NULL, waiver_signed_by = NULL WHERE id = ?`, familyId);
     const note = `Deleted by ${actor?.name ?? 'an owner'} on ${ctx.now().slice(0, 10)}`;

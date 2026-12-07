@@ -9,7 +9,7 @@
 	<key>CFBundlePackageType</key><string>APPL</string>
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
-	<key>DPServerURL</key><string>https://app.diamondprotocol.com</string>
+	<key>DPServerURL</key><string>https://app.diamondprotocol.org</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>DP Coach connects to Bluetooth card readers to take payments.</string>
 	<key>NSLocationWhenInUseUsageDescription</key><string>Stripe uses your location to protect card payments you take with this app.</string>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>

@@ -18,6 +18,7 @@ import * as startup from './services/startup.js';
 import * as cues from './services/cues.js';
 import * as adapt from './services/adapt.js';
 import * as push from './services/push.js';
+import * as native from './services/native.js';
 import * as weekly from './services/weekly.js';
 import * as routines from './services/routines.js';
 import * as complexes from './services/complexes.js';
@@ -936,6 +937,8 @@ export const routes = [
   ['PATCH', '/app/api/push/reminder', 'client', 'Client app', 'When the day\'s workout reminder reaches this athlete: hour (5 to 20, business time; 0 = no reminder; null = the business\'s usual hour).', (ctx, r) => push.setReminder(ctx, r.client, r.body)],
   ['GET', '/app/api/notices', 'client', 'Client app', 'The notifications list (the bell): the last 30 days of notices, newest first, and how many haven\'t been tapped yet (unseen).', (ctx, r) => push.inbox(ctx, r.client.id)],
   ['POST', '/app/api/notices/:id/seen', 'client', 'Client app', 'A tap on one notice clears it from the badge; answers its url and the unseen count left.', (ctx, r) => push.markSeen(ctx, r.client.id, r.params.id)],
+  ['POST', '/push/native/notice', 'public', 'Client app', 'The iPhone app\'s notification extension asks for one notice\'s words after an Apple push: token and secret (the phone\'s own, from registering) and id (the notice id in the push). A parent\'s phone sees the athlete\'s first name first.', (ctx, r) => native.noticeFor(ctx, r.body, { ip: r.ip })],
+  ['GET', '/v1/native/status', 'session', 'Settings', 'The iPhone app: whether Apple push is set up (ready, problem with what to fix, or simulated until APNS_KEY is set), the bundle id, how many phones are registered and what digital sales do in the app (iphone_digital_sales).', (ctx) => native.status(ctx)],
   ['POST', '/push/pending', 'public', 'Client app', 'The phone\'s service worker asks what to show after a push: endpoint (its own subscription). Answers the notices not yet shown and marks them shown.', (ctx, r) => push.pending(ctx, r.body, { ip: r.ip })],
   ['PATCH', '/app/api/log-settings', 'client', 'Client app', 'Your workout settings: what you record on each set beyond weight and reps. effort (true or false: how hard the set was, 1 to 10) and notes (true or false: a note on a set); a field left out keeps its setting. The home screen answers them as log_settings.', (ctx, r) => programs.setLogSettings(ctx, r.client, r.body)],
   ['GET', '/app/api/exercises/:id/history', 'client', 'Client app', 'One exercise over time: your latest sessions with it, set by set (weight, reps, and effort or a note where you recorded one), each session\'s heaviest set, best estimated one-rep max and pounds moved, and your bests ever.', (ctx, r) => programs.exerciseHistory(ctx, r.client, r.params.id)],

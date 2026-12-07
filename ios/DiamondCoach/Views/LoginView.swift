@@ -20,7 +20,7 @@ struct LoginView: View {
                     SecureField("Password", text: $password).textContentType(.password)
                 }
                 DisclosureGroup("Server") {
-                    TextField("https://app.diamondprotocol.com", text: $server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    TextField("https://app.diamondprotocol.org", text: $server).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 }.foregroundStyle(Theme.muted)
                 if let error { Text(error).foregroundStyle(Theme.amber).font(.callout) }
                 Button(busy ? "Signing in…" : "Sign in") { Task { await signIn() } }

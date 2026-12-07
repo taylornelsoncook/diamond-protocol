@@ -46,6 +46,7 @@ import { followCampaignLink } from './services/campaigns.js';
 import { followContactLink } from './services/contact.js';
 import { calendarFeed } from './services/portal.js';
 import { feed as staffCalendarFeed } from './services/staffcal.js';
+import { isNative as isNativeApp, siteAssociation } from './services/native.js';
 
 // What was typed as the email on the sign-in and forgot-password forms, for the activity log: only if it looks like an
 // email, so a password typed into the wrong box is never stored.
@@ -102,6 +103,11 @@ export function createApp({ dbFile = ':memory:', testMode = false, payments = cr
     try {
       const baseUrl = ctx.publicUrl || `${url.protocol.replace(':', '')}://${url.host}`;
       if (url.pathname === '/v1/openapi.json') return json(res, 200, openApiSpec(baseUrl));
+      // Universal links for the iPhone app (native.js): only once APPLE_TEAM_ID is set; Apple fetches it with no redirects.
+      if (url.pathname === '/.well-known/apple-app-site-association' || url.pathname === '/apple-app-site-association') {
+        const aasa = siteAssociation();
+        return aasa ? json(res, 200, aasa) : json(res, 404, { error: { code: 'not_found', message: 'The iPhone app is not set up on this server yet.' } });
+      }
       if (url.pathname === '/stripe/webhook' && req.method === 'POST') return stripeWebhook(ctx, req, res);
       // The review link in the email: count the click and go on to Google (or stop asking, with ?stop=1).
       // Links in announcement emails work the same way: /c/<token>/<n> counts the click, /c/<token>?stop=1 stops them.
@@ -153,6 +159,7 @@ export function createApp({ dbFile = ':memory:', testMode = false, payments = cr
       r.ip = ip;
       r.connection = { forwardedFor: req.headers['x-forwarded-for'] ?? null, socketAddress: req.socket.remoteAddress, clientIp: ip, trustProxy: process.env.TRUST_PROXY ?? null, hops: proxyHops() };
       r.userAgent = req.headers['user-agent'] ?? null;
+      r.native = isNativeApp(r.userAgent);   // the iPhone app (native.js): digital sales follow the owner's iphone_digital_sales setting there
       r.kioskKey = req.headers['x-kiosk-key'];
       r.reportLink = req.headers['x-report-link'];         // a report share link's secret: in a header, so it stays out of addresses and logs
       // Rate limits: sign-in attempts per address, and an overall ceiling per address.

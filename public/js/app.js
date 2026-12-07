@@ -2028,29 +2028,31 @@ async function viewBilling(main) {
   // Sessions a month (owner's ask): the group classes the membership covers each paid month; blank = unlimited. Visits are counted in visits.js.
   const sessionsField = (n) => input({ type: 'number', min: '1', max: '100', value: n == null ? '' : String(n), inputmode: 'numeric', placeholder: 'Unlimited', 'aria-label': 'Sessions a month' });
   const sessionsValue = (el) => (el.value.trim() === '' ? null : Number(el.value));
-  const pname = input({ maxlength: '80' }), price = dollarsIn(null, { min: '0' }), trial = trialField(0), sessions = sessionsField(null);
+  // App only (version 103): training in the app with no sessions in person. Apple counts it as a digital good, so the iPhone app leaves it out.
+  const appOnlyTick = (on) => { const box = h('input', { type: 'checkbox', checked: !!on }); return { el: h('label', { class: 'row small', style: 'gap:8px;min-height:44px' }, box, h('span', null, 'App only (no sessions in person)')), value: () => box.checked }; };
+  const pname = input({ maxlength: '80' }), price = dollarsIn(null, { min: '0' }), trial = trialField(0), sessions = sessionsField(null), appOnly = appOnlyTick(false);
   const addPlan = h('details', { class: 'bl-add' }, h('summary', { class: 'strong', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Add a plan'),
     h('form', { class: 'stack', style: 'margin-top:8px', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => {
       const cents = toCents(price);
       if (!pname.value.trim()) throw new Error('Name the plan.');
       if (!(cents >= 0)) throw new Error('Enter a monthly price.');
       if (trial.value() > 90) throw new Error('A free trial can be up to 90 days.');
-      await post('/v1/plans', { name: pname.value.trim(), price_cents: cents, trial_days: trial.value(), sessions_per_month: sessionsValue(sessions) }); toast('Plan created.'); render();
-    }); } }, h('div', { class: 'form-grid cols-3' }, field('Plan name', pname), field('Monthly price ($)', price), field('Sessions a month', sessions, 'How many group classes the membership covers each month. Blank: unlimited. Each check-in uses one; the count starts again when the month renews.'), field('Free trial', trial.el, 'Off: the first month is charged right away.')), h('div', null, btn('Create plan', null, 'secondary', { type: 'submit' }))));
+      await post('/v1/plans', { name: pname.value.trim(), price_cents: cents, trial_days: trial.value(), sessions_per_month: sessionsValue(sessions), app_only: appOnly.value() }); toast('Plan created.'); render();
+    }); } }, h('div', { class: 'form-grid cols-3' }, field('Plan name', pname), field('Monthly price ($)', price), field('Sessions a month', sessions, 'How many group classes the membership covers each month. Blank: unlimited. Each check-in uses one; the count starts again when the month renews.'), field('Free trial', trial.el, 'Off: the first month is charged right away.'), field('App only', appOnly.el, 'Tick for a plan that is training in the app only. The iPhone app doesn\'t sell it (Apple\'s rules on digital goods); the website does.')), h('div', null, btn('Create plan', null, 'secondary', { type: 'submit' }))));
   const editPlan = (p) => {
-    const f = { name: input({ maxlength: '80', value: p.name }), price: dollarsIn(p.price_cents, { min: '0' }), trial: trialField(p.trial_days), sessions: sessionsField(p.sessions_per_month) };
-    setupDialog(`Change ${p.name}`, [h('div', { class: 'form-grid cols-3' }, field('Plan name', f.name), field('Monthly price ($)', f.price), field('Sessions a month', f.sessions, 'Blank: unlimited group classes.'), field('Free trial', f.trial.el))], 'Save', async () => {
+    const f = { name: input({ maxlength: '80', value: p.name }), price: dollarsIn(p.price_cents, { min: '0' }), trial: trialField(p.trial_days), sessions: sessionsField(p.sessions_per_month), appOnly: appOnlyTick(p.app_only) };
+    setupDialog(`Change ${p.name}`, [h('div', { class: 'form-grid cols-3' }, field('Plan name', f.name), field('Monthly price ($)', f.price), field('Sessions a month', f.sessions, 'Blank: unlimited group classes.'), field('Free trial', f.trial.el), field('App only', f.appOnly.el, 'Left out of the iPhone app.'))], 'Save', async () => {
       const cents = toCents(f.price);
       if (!f.name.value.trim() || !(cents >= 0)) throw new Error('Enter a name and a monthly price.');
       if (f.trial.value() > 90) throw new Error('A free trial can be up to 90 days.');
-      await patch(`/v1/plans/${p.id}`, { name: f.name.value.trim(), price_cents: cents, trial_days: f.trial.value(), sessions_per_month: sessionsValue(f.sessions) });
+      await patch(`/v1/plans/${p.id}`, { name: f.name.value.trim(), price_cents: cents, trial_days: f.trial.value(), sessions_per_month: sessionsValue(f.sessions), app_only: f.appOnly.value() });
       return cents !== p.price_cents ? `Saved. ${plural(p.subscribers, 'member')} pay the new price from their next charge.` : 'Saved.';
     }, 'A new price applies from each member\'s next charge. Nobody is charged when you save.');
   };
   const planPanel = h('div', { id: 'bl-plans' }, panel('Plans', { subtitle: 'Price changes apply from each member\'s next charge. Nobody is charged when you save.' },
     h('div', { class: 'table-wrap' }, h('table', { class: 'table bl-cards' }, h('thead', null, h('tr', null, h('th', null, 'Plan'), h('th', null, 'Price'), h('th', null, 'Sessions'), h('th', { class: 'bl-wide' }, 'Trial'), h('th', null, 'Members'), h('th', { class: 'bl-wide' }, 'Monthly'), h('th', null, ''))),
       h('tbody', null, plans.data.map((p) => h('tr', null,
-        h('td', { class: 'strong' }, p.name, p.active ? null : h('span', { class: 'small muted' }, ' (retired)')),
+        h('td', { class: 'strong' }, p.name, p.app_only ? h('span', { class: 'small muted' }, ' · app only') : null, p.active ? null : h('span', { class: 'small muted' }, ' (retired)')),
         h('td', { style: 'white-space:nowrap' }, `${money(p.price_cents)}/mo`), h('td', null, p.sessions_per_month ? `${p.sessions_per_month} a month` : 'Unlimited'), h('td', { class: 'bl-wide' }, p.trial_days ? `${p.trial_days} days` : 'None'),
         h('td', null, p.subscribers ? h('button', { type: 'button', class: 'dp-btn dp-btn--ghost', 'aria-label': `Show the ${plural(p.subscribers, 'member')} on ${p.name}`, onClick: () => { Object.assign(billingUi, { mview: 'live', mplan: p.id, mq: '' }); render(); setTimeout(() => jumpTo('bl-mem'), 50); } }, String(p.subscribers)) : '0'),
         h('td', { class: 'bl-wide', style: 'font:600 20px/1 var(--font-display)' }, money(p.subscribers * p.price_cents)),

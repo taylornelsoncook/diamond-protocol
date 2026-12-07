@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS plans (
   trial_days INTEGER NOT NULL DEFAULT 7 CHECK (trial_days >= 0),
   active INTEGER NOT NULL DEFAULT 1,
   created_at TEXT NOT NULL,
-  sessions_per_month INTEGER                      -- version 86: group classes the membership covers each paid month (NULL = unlimited)
+  sessions_per_month INTEGER,                     -- version 86: group classes the membership covers each paid month (NULL = unlimited)
+  app_only INTEGER NOT NULL DEFAULT 0             -- version 103: training in the app only, no sessions in person (a digital good: hidden in the iPhone app)
 );
 CREATE TABLE IF NOT EXISTS families (
   id TEXT PRIMARY KEY,
@@ -2318,3 +2319,25 @@ CREATE TABLE IF NOT EXISTS media_releases (
   withdrawn_by TEXT
 );
 CREATE INDEX IF NOT EXISTS media_releases_client ON media_releases(client_id, signed_at);
+
+-- Version 103: phones running the iPhone app, for Apple push notifications (services/native.js). One row per device
+-- token; it follows whoever signed in on that phone last. secret_hash: the notification extension's key for asking a
+-- notice's words (only the hash is kept).
+CREATE TABLE IF NOT EXISTS native_devices (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  token TEXT NOT NULL,
+  app TEXT NOT NULL DEFAULT 'family' CHECK (app IN ('family')),
+  environment TEXT NOT NULL DEFAULT 'production' CHECK (environment IN ('sandbox','production')),
+  guardian_id TEXT REFERENCES guardians(id) ON DELETE CASCADE,
+  client_id TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  secret_hash TEXT NOT NULL,
+  app_version TEXT,
+  device_name TEXT,
+  created_at TEXT NOT NULL,
+  last_used_at TEXT,
+  failed_at TEXT,
+  fail_reason TEXT
+);
+CREATE INDEX IF NOT EXISTS native_devices_guardian ON native_devices(guardian_id);
+CREATE INDEX IF NOT EXISTS native_devices_client ON native_devices(client_id);

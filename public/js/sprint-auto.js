@@ -103,3 +103,32 @@ export async function trackSuggest({ src, kind, steps = 2, fileFps = 30, crossOr
   const lost = tracks.filter((f) => !f.pts.hip).length;
   return { ...found, note: `${found.note ? `${found.note} ` : ''}Tracked from your taps${lost ? ` (the points were lost in ${lost} of ${tracks.length} frames)` : ''}.`.trim(), video_w: w, video_h: h, frames, tracks };
 }
+
+// Lift analysis (lift-ui.js): every frame's 33 body points, for lift-analyze.js. Up to maxFps frames a second (30 is
+// enough for a lift; a slow-motion file is read at that rate of its own time) and at most maxFrames. The clip is read
+// where it plays (the file just picked), here on the device. Answers [{ t, lm }] with the model's normalized points,
+// and the video's size.
+export async function readPoses({ src, fileFps = 30, maxFps = 30, maxFrames = 1200, crossOrigin = false, onProgress = () => {} }) {
+  onProgress('Loading the body tracker…', 0);
+  const lm = await loadModel();
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  if (crossOrigin) v.crossOrigin = 'anonymous';
+  v.src = src;
+  await once(v, 'loadeddata');
+  const w = v.videoWidth, h = v.videoHeight, duration = v.duration || 0;
+  if (!duration) throw new Error('The video has no frames to read.');
+  const rate = Math.min(maxFps, fileFps || 30, maxFrames / duration);
+  const total = Math.floor(duration * rate);
+  const frames = [];
+  for (let i = 0; i < total; i++) {
+    v.currentTime = (i + 0.5) / rate;
+    await once(v, 'seeked');
+    clock += 1;
+    const res = lm.detectForVideo(v, clock);
+    frames.push({ t: v.currentTime, lm: res?.landmarks?.[0] ?? null });
+    if (i % 10 === 0) onProgress(`Reading the body in every frame… ${Math.round((i / total) * 100)}%`, i / total);
+  }
+  v.removeAttribute('src'); v.load();
+  return { frames, w, h, duration };
+}

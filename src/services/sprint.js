@@ -383,6 +383,55 @@ function breakdownOf({ clip, at, nSteps, dir, scale, real, refs }) {
   return { chapters, needs_scale: !scale };
 }
 
+// ---------- The report (owner's ask, December 9: the per-rep report from the lift analysis, for sprints too) ----------
+// One 0-100 score for the rep, each measure rated on target / borderline / fix (A / B / C) per step, what works, the
+// three things to work on next with their cues, and how it was measured, from the same analysis the grades come from.
+// A measure's score runs 100 at the target down to 85 at the A line, 60 at the B line and 0 at twice the B line.
+const measureScore = (m) => {
+  const off = Math.abs(m.value - m.target);
+  if (off <= m.a) return 100 - (15 * off) / m.a;
+  if (off <= m.b) return 85 - (25 * (off - m.a)) / (m.b - m.a);
+  return Math.max(0, 60 - (60 * (off - m.b)) / m.b);
+};
+const RATING = { A: 'on_target', B: 'borderline', C: 'fix' };
+export function reportOf(clip, a) {
+  const kind = KINDS[clip.kind];
+  const graded = a.positions.flatMap((p) => p.measures.filter((m) => m.grade).map((m) => ({ ...m, step: p.step, position: p.position, position_label: p.label, cueWords: p.cue })));
+  if (!graded.length) return null;
+  const chapters = a.breakdown?.chapters.filter((c) => c.score != null) ?? [];
+  const parts = [...graded.map(measureScore), ...chapters.map((c) => c.score)];
+  const score = Math.round(parts.reduce((x, y) => x + y, 0) / parts.length);
+  // rows: one per position and measure, a value per step (as the lift report's "What each rep showed")
+  const rows = [];
+  for (const pos of kind.positions) for (const m of graded.filter((g) => g.position === pos)) {
+    let row = rows.find((r) => r.position === pos && r.measure === m.measure);
+    if (!row) { row = { position: pos, measure: m.measure, label: `${m.position_label}: ${m.label.toLowerCase()}`, target: m.target, a: m.a, b: m.b, values: Array(a.steps).fill(null), grades: Array(a.steps).fill(null), cue: m.cueWords, fault: m.cue }; rows.push(row); }
+    row.values[m.step - 1] = m.value; row.grades[m.step - 1] = m.grade;
+    if (m.cue) row.fault = m.cue;
+  }
+  const rank = { A: 0, B: 1, C: 2 };
+  for (const r of rows) {
+    const got = r.grades.filter(Boolean);
+    const worst = got.reduce((w, g) => (rank[g] > rank[w] ? g : w), 'A');
+    r.rating = RATING[worst];
+    const off = r.grades.map((g, i) => (g && g !== 'A' ? i + 1 : null)).filter(Boolean);
+    r.conclusion = worst === 'A' ? `On the reference (${r.target}° ± ${r.a}°).` : `${off.length === got.length ? (got.length > 1 ? 'Every step: ' : '') : `Step ${off.join(' and ')}: `}${r.fault ?? ''} Aim for about ${r.target}°.`.trim();
+  }
+  const fixes = rows.filter((r) => r.rating === 'fix'), borders = rows.filter((r) => r.rating === 'borderline');
+  const works = rows.filter((r) => r.rating === 'on_target').map((r) => { const vs = r.values.filter((x) => x != null); return { label: r.label, result: vs.length > 1 ? `${Math.min(...vs)}° to ${Math.max(...vs)}°` : `${vs[0]}°`, norm: `about ${r.target}° (within ${r.a}°)` }; });
+  const next = [...fixes, ...borders].slice(0, 3).map((r) => ({ title: r.label, text: r.cue ?? '', now: (() => { const vs = r.values.filter((x) => x != null); return `Now ${vs.length > 1 ? `${Math.min(...vs)}° to ${Math.max(...vs)}°` : `${vs[0]}°`}; aim for about ${r.target}°.`; })() }));
+  const word = scoreWord(score);
+  const t = a.timing;
+  const verdict = [`${word}: ${score}/100.`, fixes.length ? ` To fix: ${fixes.map((r) => r.label.toLowerCase()).join(', ')}.` : ' No position well off the reference.', borders.length ? ` A little off: ${borders.map((r) => r.label.toLowerCase()).join(', ')}.` : '',
+    t.contact_s ? ` Ground contact ${Math.round(t.contact_s * 1000)} ms${t.step_rate_hz ? `, ${t.step_rate_hz} steps a second` : ''}.` : ''].join('');
+  const how = [
+    `${a.suggested ? `${a.suggested} of ${a.marked} positions were found by the app's body tracker on the device and ${a.suggested === a.marked ? 'not yet checked by a person' : 'the rest placed or checked by a person'}` : `${a.marked} positions were marked by hand`} (of ${a.total}).`,
+    'Angles from one camera side-on are good to about 3 to 6° (Bini et al. 2024): a value within that of a line is a judgement call, not a fault.',
+    `Times use the clip's frame rate (${clip.capture_fps} fps filmed${clip.file_fps !== clip.capture_fps ? `, ${clip.file_fps} fps in the file` : ''}): one frame is ${Math.round(1000 / clip.capture_fps)} ms.`,
+    a.calibrated ? 'Distances are scaled from the two cones.' : 'No cones tapped, so distances per step aren\'t measured.'
+  ];
+  return { score, word, verdict, rows, works, next, how };
+}
 const shape = (clip, extra = {}) => ({ id: clip.id, client_id: clip.client_id, client_name: clip.client_name, athlete_id: clip.athlete_id, kind: clip.kind, kind_label: KINDS[clip.kind]?.label,
   title: clip.title, note: clip.note, status: clip.status, uploaded_by_kind: clip.uploaded_by_kind, uploaded_by_name: clip.uploaded_by_name, bytes: clip.bytes, duration_s: clip.duration_s,
   segment: clip.segment ?? null, segment_label: clip.segment ? SEGMENTS[clip.segment] : null,
@@ -401,8 +450,9 @@ export function getClip(ctx, id, scope = {}, { athleteView = false } = {}) {
   const clip = rowFor(ctx, id, scope);
   // Athletes (and parents through the family's app) mark their own reps too (owner decision): they see the numbers from
   // whatever is marked, and may mark until the coach sends the analysis; after that it's the coach's to change.
-  if (athleteView) return shape(clip, { analysis: analyse(ctx, clip, marksOf(ctx, id)), can_edit: clip.status !== 'reviewed' });
-  return shape(clip, { analysis: analyse(ctx, clip, marksOf(ctx, id)) });
+  const a = analyse(ctx, clip, marksOf(ctx, id));
+  if (athleteView) return shape(clip, { analysis: a, report: reportOf(clip, a), can_edit: clip.status !== 'reviewed' });
+  return shape(clip, { analysis: a, report: reportOf(clip, a) });
 }
 // A list with each clip's grade and timing (for the Sprint screen, the client page and the athlete app).
 export function list(ctx, { clientId = null, status = null, kind = null, segment = null, limit = 100, athleteView = false } = {}) {
@@ -415,7 +465,7 @@ export function list(ctx, { clientId = null, status = null, kind = null, segment
   const refs = references(ctx), sref = stepReferences(ctx);
   return rows.map((clip) => {
     const a = analyse(ctx, clip, marksOf(ctx, clip.id), refs, sref);
-    return shape(clip, { grade: a.grade, scores: a.breakdown ? a.breakdown.chapters.map((c) => ({ key: c.key, label: c.label, score: c.score, word: c.word })) : null, timing: { contact_s: a.timing.contact_s, flight_s: a.timing.flight_s, step_rate_hz: a.timing.step_rate_hz, step_length_m: a.timing.step_length_m }, marked: a.marked, total: a.total });
+    return shape(clip, { grade: a.grade, score: reportOf(clip, a)?.score ?? null, scores: a.breakdown ? a.breakdown.chapters.map((c) => ({ key: c.key, label: c.label, score: c.score, word: c.word })) : null, timing: { contact_s: a.timing.contact_s, flight_s: a.timing.flight_s, step_rate_hz: a.timing.step_rate_hz, step_length_m: a.timing.step_length_m }, marked: a.marked, total: a.total });
   });
 }
 // Across one athlete's reps of a kind: each measure's average and spread per position, and the timing over time.

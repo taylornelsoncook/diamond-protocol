@@ -1836,6 +1836,30 @@ CREATE TABLE IF NOT EXISTS sprint_clips (
   sent_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sprint_clips_client ON sprint_clips(client_id, created_at);
+-- Lift analysis (services/lifts.js): what the video analysis measured, rep by rep. The video is read on the phone or
+-- computer and never sent; no picture or body points are kept, only the numbers. Graded on read against the lift
+-- library's bands (the owner's), so a changed band re-grades every saved rep. A new table only: schema.sql creates it
+-- on start, so no version bump.
+CREATE TABLE IF NOT EXISTS lift_analyses (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  lift TEXT NOT NULL,
+  guessed TEXT,
+  view TEXT NOT NULL CHECK (view IN ('side', 'front')),
+  measured TEXT NOT NULL,
+  title TEXT,
+  note TEXT,
+  by_kind TEXT NOT NULL CHECK (by_kind IN ('athlete', 'parent', 'staff')),
+  by_user TEXT,
+  by_name TEXT,
+  review_note TEXT,
+  reviewed_at TEXT,
+  reviewed_by TEXT,
+  reviewed_by_name TEXT,
+  seen_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_lift_analyses_client ON lift_analyses(client_id, created_at);
 CREATE TABLE IF NOT EXISTS sprint_marks (
   clip_id TEXT NOT NULL REFERENCES sprint_clips(id) ON DELETE CASCADE,
   step INTEGER NOT NULL,

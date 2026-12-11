@@ -8,6 +8,7 @@ import { h, fill, btn, busy, toast, field, input, select, ago } from './ui.js';
 import { figureSpec, figureSvg } from './sprint-figure.js';
 import { sendClip, CLIP_TYPES } from './formchecks-ui.js';
 import { suggest, canSuggest, trackSuggest, TRACK_KEYS } from './sprint-auto.js';
+import { viewLiftsCoach, liftLibraryView, clientLiftsPanel, athleteLifts } from './lift-ui.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const FPS = [240, 120, 60, 30, 960, 480, 50, 25, 24];
@@ -566,6 +567,25 @@ export async function sprintViewer(opts) {
       h('div', { class: 'row wrap', style: 'gap:8px' }, btn(clip.status === 'reviewed' ? 'Send again' : 'Send the analysis', (e) => busy(e.currentTarget, async () => { clip = await api('POST', `${prefix}/sprint-clips/${id}/review`, { note: note.value }); toast('Sent.'); draw(); }), 'primary'),
         btn('Remove this clip', (e) => { if (confirm('Remove this clip and its analysis? This can\'t be undone.')) busy(e.currentTarget, async () => { await api('DELETE', `${prefix}/sprint-clips/${id}`); toast('Removed.'); opts.onRemoved?.(); }); }, 'ghost')));
   }
+  // The report (owner's ask, December 9, from the lift analysis): one score for the rep, the verdict, what each step
+  // showed against the reference, what works, three things for next time with their cues, and how it was measured.
+  function reportPanel() {
+    const r = clip.report;
+    if (!r) return null;
+    const RT = { on_target: ['on target', TONE.good], borderline: ['borderline', TONE.ok], fix: ['fix', TONE.bad] };
+    const n = clip.analysis.steps;
+    return h('div', { class: 'dp-panel stack-tight lf-report' },
+      h('div', { class: 'row wrap', style: 'gap:12px;align-items:center' }, h('div', { class: 'lf-score' }, String(r.score), h('span', { class: 'small muted' }, '/100')), h('div', { class: 'grow' }, h('div', { class: 'strong' }, r.word), h('p', { class: 'small', style: 'margin:0' }, r.verdict))),
+      h('div', { class: 'lf-two' },
+        h('div', { class: 'stack-tight' }, h('h3', { class: 'lf-h lf-h--green' }, 'What works'), r.works.length ? h('ul', { class: 'small' }, r.works.map((w) => h('li', null, h('strong', null, w.label), `: ${w.result} (${w.norm})`))) : h('p', { class: 'small muted' }, 'Nothing on the reference in every step yet.')),
+        h('div', { class: 'stack-tight' }, h('h3', { class: 'lf-h lf-h--amber' }, 'Next session: 3 things'), r.next.length ? h('ol', { class: 'lf-next' }, r.next.map((x) => h('li', null, h('strong', null, `${x.title}. `), x.text, h('span', { class: 'small muted' }, ` ${x.now}`)))) : h('p', { class: 'small' }, 'Every measured position is on the reference.'))),
+      h('details', null, h('summary', { class: 'strong' }, 'What each step showed'), h('div', { class: 'table-wrap' }, h('table', { class: 'table lf-table' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Position'), ...Array.from({ length: n }, (_, i) => h('th', { scope: 'col' }, clip.kind === 'cod' ? 'The cut' : `Step ${i + 1}`)), h('th', { scope: 'col' }, 'Conclusion'))),
+        h('tbody', null, r.rows.map((row) => h('tr', null, h('td', null, h('div', { class: 'strong' }, row.label), h('div', { class: 'small muted' }, `about ${row.target}° (A ±${row.a}°, B ±${row.b}°)`)),
+          ...row.values.map((v, i) => h('td', { class: 'num' }, v == null ? '—' : h('span', { class: 'lf-val', style: `border-color:${row.grades[i] === 'A' ? TONE.good : row.grades[i] === 'B' ? TONE.ok : TONE.bad}` }, `${v}°`))),
+          h('td', null, h('span', { class: 'lf-dot', style: `background:${RT[row.rating][1]}` }), h('strong', null, ` ${RT[row.rating][0]}`), h('div', { class: 'small' }, row.conclusion)))))))),
+      h('details', null, h('summary', { class: 'small' }, 'How it was measured'), r.how.map((x) => h('p', { class: 'small', style: 'margin:4px 0' }, x))));
+  }
   // The breakdown as a table: every measure per step with its verdict, and each chapter's score.
   function breakdownPanel() {
     const b = clip.analysis?.breakdown;
@@ -593,7 +613,7 @@ export async function sprintViewer(opts) {
         side),
       below);
     drawSide(); drawModeBar();
-    fill(below, breakdownPanel(), timingPanel(), kinogramPanel(), editable ? settingsPanel() : null, reviewPanel());
+    fill(below, reportPanel(), breakdownPanel(), timingPanel(), kinogramPanel(), editable ? settingsPanel() : null, reviewPanel());
     tick();
   }
   (async () => {
@@ -729,7 +749,7 @@ export function clipList(rows, { onOpen, onCompare, athlete = false, showName = 
     const ready = true;   // athletes see what's marked on their own reps
     const tick = onCompare && ready ? h('input', { type: 'checkbox', 'aria-label': `Compare ${c.title || c.kind_label}`, onChange: (e) => { if (e.target.checked) picked.add(c.id); else picked.delete(c.id); if (picked.size > 3) { e.target.checked = false; picked.delete(c.id); toast('Compare up to three reps.', 'bad'); } cmp.disabled = picked.size < 2; } }) : null;
     const status = c.status === 'reviewed' ? (athlete && !c.seen_at ? h('span', { class: 'dp-badge dp-badge--good' }, 'New') : h('span', { class: 'small muted' }, 'Sent')) : athlete ? h('span', { class: 'small muted' }, `${c.marked ?? 0} of ${c.total ?? 0} marked · your coach checks it`) : h('span', { class: 'dp-badge dp-badge--warn' }, c.marked ? `${c.marked} of ${c.total} marked` : 'To mark');
-    return h('div', { class: 'list-item', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, tick, ready ? gradeChip(c.grade) : null,
+    return h('div', { class: 'list-item', style: 'gap:10px;align-items:center;flex-wrap:wrap' }, tick, ready ? gradeChip(c.grade) : null, c.score != null ? h('span', { class: 'small strong', title: 'The rep\'s score out of 100' }, `${c.score}/100`) : null,
       h('button', { type: 'button', class: 'linkish grow', style: 'text-align:left', onClick: () => onOpen(c.id) },
         h('div', { class: 'strong' }, `${showName ? `${c.client_name} · ` : ''}${c.title || c.kind_label}`),
         h('div', { class: 'small muted' }, [c.kind_label, c.segment_label, c.sent_at ? ago(c.sent_at) : null, c.rep_time_s ? `${c.rep_time_s} s` : null, ready && c.timing?.contact_s ? `contact ${ms(c.timing.contact_s)}` : null, ready && c.timing?.step_length_m ? `${m2(c.timing.step_length_m)} a step` : null].filter(Boolean).join(' · '))),
@@ -749,8 +769,11 @@ export function summaryBlock(summary) {
 }
 
 // ---------- The athlete app's Sprint tab ----------
-export function athleteSprint(where, { api }) {
-  const state = { open: null, compare: null };
+export function athleteSprint(outer, { api }) {
+  const state = { open: null, compare: null, mode: 'sprint' };
+  const where = h('div');
+  const modes = h('div', { class: 'row', style: 'gap:8px' }, [['sprint', 'Sprints'], ['lifts', 'Lift check']].map(([k, label]) => h('button', { type: 'button', class: 'sp-pos', 'data-k': k, 'aria-pressed': k === state.mode ? 'true' : 'false', onClick: () => { state.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', b.dataset.k === k ? 'true' : 'false'); if (k === 'lifts') athleteLifts(where, { api }); else draw(); } }, label)));
+  fill(outer, h('div', { class: 'stack' }, modes, where));
   const draw = async () => {
     if (state.open) { fill(where, await sprintViewer({ api, prefix: '/app/api', id: state.open, athlete: true, onBack: () => { state.open = null; draw(); } })); return; }
     if (state.compare) { fill(where, compareView({ api, prefix: '/app/api', ids: state.compare, onBack: () => { state.compare = null; draw(); } })); return; }
@@ -776,7 +799,8 @@ export function clientSprintPanel(clientId, { api, onOpen }) {
     fill(box, d.ready ? h('details', { class: 'dp-panel' }, h('summary', { class: 'strong' }, 'Add a clip'), uploadForm({ api, kinds: refs, who: 'staff', start: (b) => api('POST', `/v1/clients/${clientId}/sprint-clips`, b), finish: (id) => api('POST', `/v1/sprint-clips/${id}/done`), autoSave: (id, b) => api('PUT', `/v1/sprint-clips/${id}/auto`, b), onSent: (c) => onOpen(c.id) }))
       : h('p', { class: 'small muted', style: 'margin:0' }, 'Sprint clips use the private clips bucket. Set it up in Settings → Backups & jobs (Form-check videos) to add clips.'),
     clipList(d.data, { onOpen, onCompare: (ids) => { location.hash = `#/sprint/compare?ids=${ids.join(',')}`; } }),
-    summaryBlock(d.summary));
+    summaryBlock(d.summary),
+    h('h3', { class: 'dp-panel-title' }, 'Lift analysis'), clientLiftsPanel(clientId, { api }));
   };
   draw().catch((e) => fill(box, h('div', { class: 'empty' }, e.message)));
   return box;
@@ -787,6 +811,8 @@ export async function viewSprintCoach(main, id, { api, header, role }) {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
   if (id === 'compare') { fill(main, header('Compare reps', 'Line the same position up across reps or athletes.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Sprint')), compareView({ api, prefix: '/v1', ids: (q.get('ids') ?? '').split(',').filter(Boolean), title: false })); return; }
   if (id === 'references') return referencesView(main, { api, header, role });
+  if (id === 'lifts') return viewLiftsCoach(main, { api, header, role, id: location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[2] || null });
+  if (id === 'lift-library') return liftLibraryView(main, { api, header, role });
   if (id) { fill(main, header('Sprint analysis', null, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'All clips')), await sprintViewer({ api, prefix: '/v1', id, editable: true, onRemoved: () => { location.hash = '#/sprint'; } })); return; }
   const status = q.get('status') ?? 'waiting', kind = q.get('kind') ?? '', segment = q.get('segment') ?? '';
   const [d, refs, athletes] = await Promise.all([api('GET', `/v1/sprint-clips?${new URLSearchParams({ ...(status !== 'all' ? { status } : {}), ...(kind ? { kind } : {}), ...(segment ? { segment } : {}) })}`), api('GET', '/v1/sprint/references'), api('GET', '/v1/athletes')]);
@@ -800,7 +826,7 @@ export async function viewSprintCoach(main, id, { api, header, role }) {
       uploadForm({ api, kinds: refs.kinds, who: 'staff', start: (b) => { chosen = pickId(); return api('POST', `/v1/clients/${chosen}/sprint-clips`, b); }, finish: (cid) => api('POST', `/v1/sprint-clips/${cid}/done`), autoSave: (cid, b) => api('PUT', `/v1/sprint-clips/${cid}/auto`, b), onSent: (c) => { location.hash = `#/sprint/${c.id}`; } })))
     : h('div', { class: 'test-banner' }, 'Sprint clips go to the private clips bucket. Set it up first: Settings → Backups & jobs → Form-check videos.');
   fill(main, header('Sprint', 'Clips of top speed, acceleration and change of direction. Mark the positions, see the angles and timing, send it back.',
-    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/references' }, 'References'))),
+    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--primary', href: '#/sprint/lifts' }, 'Lift analysis'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lift-library' }, 'Lift library'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/references' }, 'References'))),
     add,
     h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' },
       ...[['waiting', `To review${d.waiting ? ` (${d.waiting})` : ''}`], ['reviewed', 'Sent'], ['all', 'All']].map(([k, label]) => h('button', { type: 'button', class: 'sp-pos', 'aria-pressed': status === k ? 'true' : 'false', onClick: () => go({ status: k }) }, label)),

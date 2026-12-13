@@ -14,6 +14,7 @@ import { emit } from './events.js';
 import { notify as pushNotify } from './push.js';
 import { getProgram } from './programs.js';
 import { datedWorkouts, today as localToday } from './training-calendar.js';
+import { repTable, estimate as repEstimate, estimateSql } from './reptable.js';
 
 export const MODES = ['review', 'auto', 'off'];
 const mode = (ctx) => { const m = getSetting(ctx, 'weekly_notes'); return MODES.includes(m) ? m : 'review'; };
@@ -57,7 +58,6 @@ export function thisWeek(ctx, clientId) {
 }
 
 // ---------- The facts and the draft ----------
-const EPLEY = (w, r) => Math.round(w * (1 + r / 30));
 export function factsFor(ctx, clientId, weekStart) {
   const from = weekStart, to = addDaysToDate(weekStart, 6);
   const lo = `${from}T00:00:00`, hi = `${addDaysToDate(to, 1)}T00:00:00`;
@@ -68,9 +68,9 @@ export function factsFor(ctx, clientId, weekStart) {
   const sets = ctx.db.all(`SELECT s.exercise_name, s.weight, s.reps FROM workout_sets s JOIN workout_logs l ON l.id = s.workout_log_id WHERE l.client_id = ? AND l.completed_at >= ? AND l.completed_at < ?`, clientId, lo, hi);
   const checkins = ctx.db.get('SELECT COUNT(*) AS n FROM daily_checkins WHERE client_id = ? AND date BETWEEN ? AND ?', clientId, from, to).n;
   // The best estimated one-rep max of the week per exercise, against the best of the eight weeks before.
-  const best = new Map();
-  for (const s of sets) if (s.weight > 0 && s.reps >= 1 && s.reps <= 12) { const e = EPLEY(s.weight, s.reps); if ((best.get(s.exercise_name) ?? 0) < e) best.set(s.exercise_name, e); }
-  const before = ctx.db.all(`SELECT s.exercise_name, MAX(s.weight * (1 + s.reps / 30.0)) AS e FROM workout_sets s JOIN workout_logs l ON l.id = s.workout_log_id
+  const best = new Map(), table = repTable(ctx);
+  for (const s of sets) if (s.weight > 0 && s.reps >= 1 && s.reps <= 12) { const e = Math.round(repEstimate(table, s.weight, s.reps)); if ((best.get(s.exercise_name) ?? 0) < e) best.set(s.exercise_name, e); }
+  const before = ctx.db.all(`SELECT s.exercise_name, MAX(${estimateSql(ctx)}) AS e FROM workout_sets s JOIN workout_logs l ON l.id = s.workout_log_id
     WHERE l.client_id = ? AND l.completed_at >= ? AND l.completed_at < ? AND s.weight > 0 AND s.reps BETWEEN 1 AND 12 GROUP BY s.exercise_name`, clientId, `${addDaysToDate(from, -56)}T00:00:00`, lo);
   const prior = new Map(before.map((r) => [r.exercise_name, Math.round(r.e)]));
   const lifts = [...best.entries()].map(([name, e1rm]) => ({ name, e1rm, change: prior.has(name) ? e1rm - prior.get(name) : null })).sort((a, b) => (b.change ?? -1) - (a.change ?? -1) || b.e1rm - a.e1rm);

@@ -9,7 +9,8 @@ import { getSetting } from './families.js';
 import { MAX_SETS, GROUP_KINDS, SET_FIELDS, REST_MAX, TIME_MAX, splitRx, rxText, parseRx, tagGroups, splitDistance, normalizeTempo, parseTime } from './rx.js';
 import { trimPhases, copyPhases } from './planner.js';
 import { datedWorkouts, pickNext, parseDate, daysFor, today as localToday, weekOf, weekStats } from './training-calendar.js';
-import { estimatedMax, suggestions as maxSuggestions } from './maxes.js';
+import { estimatedMax, raiseFromLog, exerciseMaxFor } from './maxes.js';
+import { repTable, estimate as repEstimate } from './reptable.js';
 import { equipmentSwaps, getProfile as trainingProfile } from './startup.js';
 import { cuesFor } from './cues.js';
 import { activeMinimum, forAthlete as adjustmentsFor, checkAthlete as adaptAfterLog } from './adapt.js';
@@ -900,7 +901,7 @@ export function updateWorkoutExercise(ctx, id, body) {
   return rows.find((r) => r.id === id);
 }
 export function latestMax(ctx, clientId, testKey, { visibleOnly = false } = {}) {
-  return ctx.db.get(`SELECT r.value, r.recorded_at FROM perf_results r JOIN perf_tests t ON t.id = r.test_id
+  return ctx.db.get(`SELECT r.id, r.value, r.recorded_at, r.source FROM perf_results r JOIN perf_tests t ON t.id = r.test_id
     WHERE r.client_id = ? AND t.key = ? AND r.metric = 'load' AND r.voided = 0 ${visibleOnly ? parentFilter(ctx) : ''} ORDER BY r.recorded_at DESC, r.rowid DESC LIMIT 1`, clientId, testKey) ?? null;
 }
 // drop: percentage points to take off today after a rough daily check-in (readiness).
@@ -914,7 +915,7 @@ export function loadFor(ctx, clientId, x, { drop = 0, ...opts } = {}) {
   const lift = LOAD_TESTS[x.load_test];
   const pct = drop ? Math.max(30, x.load_pct - drop) : x.load_pct;
   const lighter = pct < x.load_pct ? { planned_pct: x.load_pct } : {};
-  if (!max) return { pct, lift, ...lighter, missing: true, text: `${pct}% of your ${lift} max${lighter.planned_pct ? ' (lighter today)' : ''}. Enter your max on the Performance tab, or log a few sets and we'll estimate it.` };
+  if (!max) return { pct, lift, ...lighter, missing: true, text: `${pct}% of your ${lift} max${lighter.planned_pct ? ' (lighter today)' : ''}. Tap This is my max on the exercise (or Profile → Settings), or log a few sets and we'll work it out.` };
   const lb = Math.max(5, Math.round((max.value * pct) / 100 / 5) * 5);
   const maxText = `${max.value} lb ${lift} max${est ? ' (estimated from your sets)' : ''}`;
   return { pct, lift, lb, max_lb: max.value, tested_at: max.recorded_at, estimated: !!est, ...lighter,
@@ -1196,11 +1197,12 @@ function lastTime(ctx, clientId, exerciseId) {
   return { date: l.completed_at, sets: ctx.db.all('SELECT set_no, weight, reps FROM workout_sets WHERE workout_log_id = ? AND exercise_id = ? ORDER BY set_no', l.id, exerciseId) };
 }
 // One exercise over time for one athlete (the logger's History, owner's ask: track what they did): the latest sessions
-// with it, newest first, each set by set with its heaviest set, its best estimated one-rep max (Epley, sets of 1 to 12
+// with it, newest first, each set by set with its heaviest set, its best estimated one-rep max (the owner's rep table, sets of 1 to 12
 // reps with a weight) and the pounds moved, and the bests across everything they ever logged. Nothing is stored.
 export const HISTORY_SESSIONS = 12;
-const e1rmOf = (s) => (s.weight > 0 && s.reps >= 1 && s.reps <= 12 ? Math.round(s.weight * (1 + s.reps / 30)) : null);
 export function exerciseHistory(ctx, client, exerciseId) {
+  const table = repTable(ctx);
+  const e1rmOf = (s) => { const e = repEstimate(table, s.weight, s.reps); return e == null ? null : Math.round(e); };
   const ex = ctx.db.get('SELECT id, name FROM exercises WHERE id = ?', String(exerciseId ?? ''));
   if (!ex) throw notFound('Exercise');
   const logs = ctx.db.all(`SELECT l.id, l.completed_at, COALESCE(w.title, l.workout_title) AS workout_title, COALESCE(p.name, l.program_name) AS program_name
@@ -1248,6 +1250,11 @@ function reopenId(ctx, clientId) {
 // minimum: a minimum week (adapt.js) halves the sets, never below one, before an easy day's cut.
 // game: the game-week colour of the day (gameweek.js): 'minus_one' on a yellow day, 'half' on a red one; the deeper of
 // it and the minimum week applies, never both.
+// The max on file for an exercise, as the app shows it on each card ("This is my max"), or null.
+function myMax(ctx, clientId, exerciseId) {
+  const m = exerciseMaxFor(ctx, clientId, exerciseId, { parentView: true });
+  return m ? { id: m.id, value: m.value, date: m.date, kind: m.kind, source_text: m.source_text, ...(m.from ? { from: m.from } : {}), own: !!m.own } : null;
+}
 export function appExercise(ctx, clientId, x0, readiness, swaps = null, { minimum = false, game = null } = {}) {
   const x = slotFor(x0, swaps?.get(x0.id));
   const drop = readiness?.drop ?? 0, setsOff = readiness?.sets_off ?? 0;
@@ -1259,7 +1266,7 @@ export function appExercise(ctx, clientId, x0, readiness, swaps = null, { minimu
   const planned = Math.min(minimum ? Math.max(1, Math.ceil(full / 2)) : full, gameCutSets(full, game));
   const targetSets = Math.max(1, planned - setsOff);
   return { ...x, load, target_sets: targetSets, ...(targetSets < full ? { planned_sets: full } : {}), ...(minimum ? { minimum_week: true } : {}), ...(game && gameCutSets(full, game) < full ? { game_cut: game } : {}), target_reps: rx.reps == null ? null : Math.max(1, rx.reps + (step?.reps ?? 0)),
-    progression: step, last: lastTime(ctx, clientId, x.exercise_id), best_weight: bestWeight(ctx, clientId, x.exercise_id) };
+    progression: step, last: lastTime(ctx, clientId, x.exercise_id), best_weight: bestWeight(ctx, clientId, x.exercise_id), my_max: myMax(ctx, clientId, x.exercise_id) };
 }
 
 // The athlete's active program and the workouts left in it (the next one is what the app opens on).
@@ -1423,7 +1430,7 @@ export function completeWorkout(ctx, client, workoutId, body = {}) {
       ctx.db.run('UPDATE workout_logs SET notes = COALESCE(?, notes), rpe = ?, started_at = COALESCE(started_at, ?), request_id = COALESCE(request_id, ?) WHERE id = ?', data.notes, data.rpe, data.started_at, requestId, existing.id);
       saveSets(ctx, existing.id, data);
     });
-    return { id: existing.id, merged: true, finished: finishedFull(ctx, client, existing.id, { merged: true }), next: clientHome(ctx, client) };
+    return { id: existing.id, merged: true, finished: { ...finishedFull(ctx, client, existing.id, { merged: true }), ...maxesAfterLog(ctx, client.id, existing.id) }, next: clientHome(ctx, client) };
   }
   const id = newId('log');
   ctx.db.tx(() => {
@@ -1435,11 +1442,16 @@ export function completeWorkout(ctx, client, workoutId, body = {}) {
   let progressions = [];
   try { progressions = suggestAfterLog(ctx, client, id); } catch (e) { console.error('progression check:', e.message); }   // a suggestion is never worth failing the save
   try { adaptAfterLog(ctx, client.id); } catch (e) { console.error('adaptive plan check:', e.message); }                   // a clean fortnight can offer the next phase (adapt.js)
-  let newMaxes = [];
-  try { newMaxes = maxSuggestions(ctx, client.id); } catch (e) { console.error('max estimate:', e.message); }   // a suggestion is never worth failing the save
-  return { id, finished: { ...finishedFull(ctx, client, id), progressions: progressions.map((p) => ({ exercise_name: p.exercise_name, text: p.text, status: p.status })), new_maxes: newMaxes }, next: clientHome(ctx, client) };
+  const maxes = maxesAfterLog(ctx, client.id, id);
+  return { id, finished: { ...finishedFull(ctx, client, id), progressions: progressions.map((p) => ({ exercise_name: p.exercise_name, text: p.text, status: p.status })), ...maxes }, next: clientHome(ctx, client) };
 }
 
+// The maxes a logged workout moved (maxes.js raiseFromLog, the owner's rep table): maxes_raised were raised for them,
+// new_maxes are raises big enough to ask the athlete first (the done screen's "Save as my max"). Never fails the save.
+function maxesAfterLog(ctx, clientId, logId) {
+  try { const r = raiseFromLog(ctx, clientId, logId); return { maxes_raised: r.raised, new_maxes: r.held }; }
+  catch (e) { console.error('max raise:', e.message); return { maxes_raised: [], new_maxes: [] }; }
+}
 // Save a reopened workout again: the whole log is replaced with what was sent (sending it twice changes nothing).
 export function editLog(ctx, client, logId, body = {}) {
   const access = appAccess(ctx, client);

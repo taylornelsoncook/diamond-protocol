@@ -49,11 +49,11 @@ if (embedded && window.parent !== window) {
 }
 
 const root = document.getElementById('root');
-class ApiError extends Error { constructor(message, status) { super(message); this.status = status; } }
+class ApiError extends Error { constructor(message, status, code = null) { super(message); this.status = status; this.code = code; } }
 const call = async (token, method, path, body) => {
   const res = await fetch(path, { method, headers: { 'x-client-token': viaCookie(token) ? '' : token || '', ...athleteHeader(token), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new ApiError(data.error?.message || 'Something went wrong. Try again.', res.status);
+  if (!res.ok) throw new ApiError(data.error?.message || 'Something went wrong. Try again.', res.status, data.error?.code ?? null);
   return data;
 };
 const api = (method, path, body) => call(tokenValue, method, path, body);
@@ -142,18 +142,19 @@ function renderProfile(where) {
   const streaks = s ? h('div', { class: 'eg-streaks' },
     s.plan_weeks != null ? h('div', { class: 'eg-streak' }, h('b', { class: s.plan_weeks ? 'good-text' : '' }, s.plan_weeks), h('span', { class: 'strong' }, `Clean ${s.plan_weeks === 1 ? 'week' : 'weeks'} in a row`), h('span', { class: 'small muted' }, 'Every planned workout done')) : null,
     h('div', { class: 'eg-streak' }, h('b', { class: s.checkin_days ? 'good-text' : '' }, s.checkin_days), h('span', { class: 'strong' }, `Check-in ${s.checkin_days === 1 ? 'day' : 'days'} in a row`), s.best_checkin_days ? h('span', { class: 'small muted' }, `Best ${s.best_checkin_days}`) : null)) : null;
-  const maxes = h('div');
-  api('GET', '/app/api/maxes').then((d) => { if (d?.lifts?.length) fill(maxes, h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, 'Your maxes'), maxesBlock(d, { who: 'athlete', canEdit: true, save: (b) => api('POST', '/app/api/maxes', b), remove: (id) => api('DELETE', `/app/api/maxes/${id}`), reload: () => show('profile') }))); }).catch(() => {});
   const links = embedded ? null : h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'Your account'),
     h('p', { class: 'small muted' }, 'Family, payments, bookings and programs are in the same app at /client. Sign in with your email if it asks.'),
     h('div', { class: 'row wrap' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=family' }, 'Family & payments'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=book' }, 'Book a session'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=progress' }, 'Progress & reports'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=programs' }, 'Programs & store')));
   fill(where,
     h('section', { class: 'dp-panel stack-tight' }, h('div', { class: 'c-title', style: 'font-size:24px' }, c.name ?? 'You'), c.athlete_id ? h('div', { class: 'small muted' }, 'Athlete ID ', h('span', { style: 'font-family:var(--font-mono)' }, c.athlete_id)) : null, streaks),
     comingUp(home?.upcoming),
-    maxes,
     gamesSection(),
     formChecksSection(),
+    // Settings (owner's ask: the max entry lives here, not on Performance): how a workout is logged, the maxes, the
+    // reminder and the sign-in.
+    h('h2', { class: 'c-settings-head', id: 'c-settings' }, 'Settings'),
     workoutSettingsPanel(),
+    maxesSettingsPanel(),
     reminderPanel(),
     signInPanel(),
     devicesPanel(),
@@ -162,6 +163,40 @@ function renderProfile(where) {
     links);
 }
 
+// Profile → Settings → Your maxes: a max for every exercise (tested: one marked "This is my max"; estimated: raised from
+// a logged set by the coach's rep table), each with its changes, Update and Remove; then the three lifts a
+// percent-of-max program loads from (enter one from a testing day, or save the estimate).
+function maxesSettingsPanel() {
+  const box = h('section', { class: 'dp-panel stack-tight', id: 'c-maxes' }, h('h2', { class: 'dp-panel-title' }, 'Your maxes'));
+  const draw = async () => {
+    let ex, lifts;
+    try { [ex, lifts] = await Promise.all([api('GET', '/app/api/exercise-maxes'), api('GET', '/app/api/maxes').catch(() => null)]); } catch { return fill(box); }
+    const known = new Set(ex.data.map((m) => m.exercise_id));
+    const more = [...new Map([...(state.home?.workout?.exercises ?? []), ...(state.pickWorkout?.exercises ?? [])].filter((x) => x.exercise_id && !known.has(x.exercise_id)).map((x) => [x.exercise_id, x])).values()];
+    const line = (m) => {
+      const cur = m.current, hist = m.history;
+      const x = { exercise_id: m.exercise_id, name: m.name, my_max: cur };
+      const latestOwn = hist[0]?.own ? hist[0] : null;
+      return h('div', { class: 'c-ex-max' },
+        h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, m.name),
+          h('span', { class: 'small muted' }, cur ? `${cur.kind === 'estimated' ? 'Estimated' : 'Tested'}${cur.kind === 'estimated' && cur.from ? ` from ${lb(cur.from.weight)} × ${cur.from.reps}` : ''} · ${maxDate(cur.date)}` : 'Nothing on file'),
+          hist.length > 1 ? h('details', { class: 'small' }, h('summary', null, `${hist.length} changes`), h('div', { class: 'stack-tight' }, hist.map((r) => h('span', null,
+            `${maxDate(r.date)}: ${lb(r.value)} · ${r.source === 'estimated' ? `raised from ${lb(r.from?.weight)} × ${r.from?.reps}` : r.source === 'coach' ? `by ${r.by ? `Coach ${r.by.split(' ')[0]}` : 'your coach'}` : r.source === 'parent' ? `by ${r.by ?? 'a parent'}` : 'This is my max'}${r.previous != null ? ` (was ${lb(r.previous)})` : ''}`)))) : null),
+        h('span', { class: 'strong mx-num' }, cur ? lb(cur.value) : '--'),
+        h('div', { class: 'c-ex-max-acts' },
+          btn('Update', () => openMaxDialog(x, draw), 'secondary', { 'aria-label': `Update your ${m.name} max` }),
+          latestOwn ? btn('Remove', (e) => { if (!confirm(`Remove the ${lb(latestOwn.value)} ${m.name} max from ${maxDate(latestOwn.date)}? The one before it goes back on file.`)) return; busy(e.currentTarget, async () => { await api('DELETE', `/app/api/exercise-maxes/${latestOwn.id}`); toast('Removed.'); draw(); refresh(); }); }, 'ghost', { 'aria-label': `Remove your latest ${m.name} max` }) : null));
+    };
+    fill(box, h('h2', { class: 'dp-panel-title' }, 'Your maxes'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Tap This is my max on any exercise in your workout and it lands here. When a set you log beats your max, we raise it for you from your coach’s rep chart. Back squat, bench press and power clean set the weights in your program.'),
+      ex.data.length ? h('div', { class: 'c-ex-maxes' }, ex.data.map(line)) : h('p', { class: 'small muted', style: 'margin:0' }, 'No maxes yet.'),
+      more.length ? h('div', { class: 'stack-tight' }, h('span', { class: 'small strong' }, 'Add one from today’s workout'), h('div', { class: 'row wrap', style: 'gap:6px' }, more.map((x) => btn(`+ ${x.name}`, () => openMaxDialog({ ...x, my_max: null }, draw), 'secondary')))) : null,
+      lifts?.lifts?.length ? h('details', null, h('summary', { class: 'small strong' }, 'The lifts your program loads from'),
+        maxesBlock(lifts, { who: 'athlete', canEdit: true, save: (b) => api('POST', '/app/api/maxes', b), remove: (id) => api('DELETE', `/app/api/maxes/${id}`), reload: draw })) : null);
+  };
+  draw();
+  return box;
+}
 // The workout reminder's time (owner's ask: "a setting that allows them to change the time they get a reminder
 // notification on their phone"): the athlete's own hour, the business's usual one, or off. A parent inside the family
 // frame sets it for the athlete they're looking at.
@@ -849,6 +884,47 @@ let sessionTick = null;   // the session bar's clock
 let cueFor = null;        // the exercise whose cue the focus screen last played on its own
 // One exercise over time (GET /app/api/exercises/:id/history): the bests, a bar per session for its best estimated max
 // (or its heaviest set), then every session set by set with whatever the athlete recorded on each.
+// "This is my max" (owner's ask: athletes put their max in for each exercise inside the program, and it stays on their
+// profile). One number in pounds; a jump of more than 20% over the max on file asks once more before it's saved, since
+// weights from a percent of the max follow it. after(max) gets what's on file now.
+const maxDate = (d) => shortDate(`${String(d).slice(0, 10)}T12:00:00`);
+const maxWords = (m) => (m ? `${lb(m.value)}${m.kind === 'estimated' ? ' (from your sets)' : ''}` : '--');
+function openMaxDialog(x, after = () => {}) {
+  const cur = x.my_max;
+  const val = h('input', { class: 'dp-input c-num c-num--big', type: 'number', inputmode: 'decimal', min: '1', max: '1500', step: '0.5', value: cur ? String(cur.value) : '', placeholder: 'lb', 'aria-label': `Your ${x.name} max in pounds` });
+  const msg = h('p', { class: 'small', role: 'status', style: 'margin:0' });
+  let confirming = null;
+  const save = async (e) => {
+    const value = Number(val.value);
+    if (!val.value || !(value > 0)) { msg.textContent = 'Enter your max in pounds, like 185.'; return; }
+    await busy(e.currentTarget, async () => {
+      try {
+        const out = await api('POST', '/app/api/exercise-maxes', { exercise_id: x.exercise_id, value, workout_exercise_id: x.id, ...(confirming === value ? { confirm: true } : {}) });
+        x.my_max = out.current;
+        toast(`${x.name} max saved: ${lb(out.saved.value)}.${out.saved.drives_weights ? ' Your weights use it from now on.' : ''}`);
+        d.close(); after(out.current);
+      } catch (err) {
+        if (err.code !== 'confirm_needed') { msg.textContent = err.message; return; }
+        confirming = value;
+        msg.textContent = err.message.replace(/ Send confirm: true to save it\.$/, '');
+        saveBtn.textContent = `Yes, ${lb(value)} is my max`;
+      }
+    });
+  };
+  val.addEventListener('input', () => { if (confirming != null && Number(val.value) !== confirming) { confirming = null; msg.textContent = ''; saveBtn.textContent = 'This is my max'; } });
+  const saveBtn = btn('This is my max', save, 'primary', { class: 'dp-btn dp-btn--primary dp-btn--block', style: 'min-height:48px' });
+  const d = h('dialog', { class: 'c-notices-dlg', 'aria-label': `Your ${x.name} max` },
+    h('div', { class: 'stack' },
+      h('div', { class: 'row', style: 'align-items:center;justify-content:space-between;gap:12px' }, h('h2', { class: 'dp-panel-title', style: 'margin:0' }, `Your ${x.name} max`), btn('Close', () => d.close(), 'ghost')),
+      h('p', { class: 'small muted', style: 'margin:0' }, cur ? `On file: ${maxWords(cur)}, ${maxDate(cur.date)}.` : 'Nothing on file yet.', ' The heaviest weight you can lift for one rep. It stays on your profile, and when a logged set beats it we raise it for you.'),
+      h('div', { class: 'row', style: 'gap:8px;align-items:center' }, val, h('span', { class: 'strong' }, 'lb')),
+      msg, saveBtn,
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Every max you save is kept, with the date, under Profile → Settings.')));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+  val.focus();
+}
 async function openHistory(x) {
   const hist = await api('GET', `/app/api/exercises/${x.exercise_id}/history`);
   const b = hist.best;
@@ -886,6 +962,15 @@ async function openHistory(x) {
   d.showModal();
 }
 
+// The max line on an exercise: what's on file (tested, or raised from their sets) and "This is my max".
+function maxRow(x, after) {
+  if (!x.exercise_id) return null;
+  const m = x.my_max;
+  return h('div', { class: 'row c-last c-maxrow', style: 'gap:8px;align-items:center' },
+    h('div', { class: 'grow stack-tight small' }, h('span', { class: m ? 'strong' : 'muted' }, m ? `Your max: ${maxWords(m)}` : 'No max on file for this one yet.'),
+      m ? h('span', { class: 'muted' }, m.kind === 'estimated' && m.from ? `Raised from ${lb(m.from.weight)} × ${m.from.reps} on ${maxDate(m.date)}` : `${m.source_text ? `${m.source_text.charAt(0).toUpperCase()}${m.source_text.slice(1)}, ` : ''}${maxDate(m.date)}`) : null),
+    btn(m ? 'Update my max' : 'This is my max', () => openMaxDialog(x, after), 'secondary', { 'aria-label': `${m ? 'Update' : 'Set'} your ${x.name} max` }));
+}
 function renderLogger(w) {
   const home = state.home;
   const reopened = !!draft.log_id;
@@ -946,6 +1031,7 @@ function renderLogger(w) {
             x.last?.sets?.length ? h('span', null, logging && x.target_reps != null ? `Last done ${shortDate(x.last.date)}` : `Last time (${shortDate(x.last.date)}): ${x.last.sets.map(setText).join(', ')}`) : h('span', null, 'Your first time logging this one.'),
             x.best_weight ? h('span', null, `Your best: ${lb(x.best_weight)}`) : null),
           x.exercise_id && (x.last?.sets?.length || x.best_weight) ? btn('History', (e) => busy(e.currentTarget, () => openHistory(x)), 'ghost', { 'aria-label': `${x.name} history` }) : null) : null,
+        maxRow(x, () => { redrawCards(); refresh(); }),
         altBlock(x)));
       if (logging) {
         const setsBox = h('div', { class: 'c-sets' });
@@ -1148,7 +1234,9 @@ function renderLogger(w) {
       h('div', { class: `c-dial${demo ? ' c-dial--sm' : ''}`, role: 'img', 'aria-label': r ? `Set ${i + 1} of ${rows.length}` : 'Every set logged' }, setDial(rows, i),
         h('div', { class: 'c-dial-mid' }, r ? h('span', { class: 'c-dial-set' }, `Set ${i + 1} of ${rows.length}`) : null, h('span', { class: 'c-dial-big' }, big, unit), sub)),
       steppers,
-      h('div', { class: 'c-ftiles' }, tile('Best', x.best_weight ? lb(x.best_weight) : '--', '🏆'), tile('Last time', was ? setText(was).replace(' reps', '') : x.last?.sets?.length ? setText(x.last.sets.at(-1)).replace(' reps', '') : '--')),
+      h('div', { class: 'c-ftiles c-ftiles--3' }, tile('Best', x.best_weight ? lb(x.best_weight) : '--', '🏆'), tile('Last time', was ? setText(was).replace(' reps', '') : x.last?.sets?.length ? setText(x.last.sets.at(-1)).replace(' reps', '') : '--'),
+        x.exercise_id ? h('button', { type: 'button', class: 'c-ftile c-ftile--max', 'aria-label': x.my_max ? `My max: ${maxWords(x.my_max)}. Update it` : `My max: not set yet. Set it`, onClick: () => openMaxDialog(x, () => { redrawCards(); refresh(); }) },
+          h('span', { class: 'c-ftile-l' }, 'My max'), h('span', { class: 'c-ftile-v' }, x.my_max ? lb(x.my_max.value) : 'Set it')) : null),
       rows.length < 99 ? h('div', { class: 'row', style: 'justify-content:center' }, btn('Add a set', () => { const all = rowsFor(x); all.push({ weight: '', reps: '', done: false }); draft.sets[x.id] = all; saveDraft(); redrawCards(); }, 'ghost')) : null);
   }
   // Under the card, the sets logged so far (OVR's list of reps): tap the tick to take one back; effort and a note
@@ -1180,6 +1268,7 @@ function renderLogger(w) {
         x.note ? h('p', { class: 'c-cue strong' }, `Coach's note: ${x.note}`) : null,
         x.instructions ? h('p', { class: 'c-cue' }, x.instructions) : null,
         x.exercise_id && (x.last?.sets?.length || x.best_weight) ? h('div', { class: 'row' }, btn('History', (e) => busy(e.currentTarget, async () => { d.close(); await openHistory(x); }), 'secondary')) : null,
+        maxRow(x, () => { d.close(); redrawCards(); refresh(); }),
         altBlock(x)));
     d.addEventListener('close', () => { d.remove(); stopCue(); });
     document.body.append(d);
@@ -1361,9 +1450,11 @@ function renderDone(f) {
       f.progressions?.length ? h('div', { class: 'c-bests stack-tight', role: 'note' }, h('div', { class: 'strong' }, 'Steps up'), f.progressions.map((p) => h('div', null, `${p.exercise_name}: ${p.text}${p.status === 'approved' ? '' : ' (your coach will confirm it)'}`))) : null,
       f.notes ? h('p', { class: 'small' }, h('span', { class: 'muted' }, 'Your note: '), f.notes) : null,
       f.bests?.length ? h('div', { class: 'c-bests' }, h('div', { class: 'strong' }, 'New best'), f.bests.map((b) => h('div', null, `${b.name}: ${lb(b.weight)} (was ${lb(b.previous)})`))) : null,
-      f.new_maxes?.length ? h('div', { class: 'c-bests stack-tight', role: 'note' }, h('div', { class: 'strong' }, 'Your maxes'), f.new_maxes.map((m) => {
-        const line = h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, h('span', { class: 'grow' }, `${m.lift.charAt(0).toUpperCase() + m.lift.slice(1)}: your sets put your max around ${m.value} lb${m.on_file ? ` (on file: ${m.on_file} lb)` : ''}.`),
-          btn(`Save ${m.value} lb`, (e) => busy(e.currentTarget, async () => { await api('POST', '/app/api/maxes', { test: m.test, value: m.value, note: 'From logged sets' }); fill(line, h('span', null, `${m.lift.charAt(0).toUpperCase() + m.lift.slice(1)} max saved: ${m.value} lb. Your weights use it from now on.`)); engage.load().catch(() => {}); }), 'secondary'));
+      f.maxes_raised?.length ? h('div', { class: 'c-bests stack-tight', role: 'note' }, h('div', { class: 'strong' }, 'Maxes raised'), f.maxes_raised.map((m) => h('div', null,
+        `${m.name}: ${m.previous != null ? `${lb(m.previous)} → ` : ''}${lb(m.value)} (from ${lb(m.weight)} × ${m.reps})${m.drives_weights ? '. Your weights use it from now on.' : ''}`))) : null,
+      f.new_maxes?.length ? h('div', { class: 'c-bests stack-tight', role: 'note' }, h('div', { class: 'strong' }, 'Is this your new max?'), f.new_maxes.map((m) => {
+        const line = h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, h('span', { class: 'grow' }, `${m.name}: ${lb(m.weight)} × ${m.reps} works out to ${lb(m.value)}, well over ${lb(m.previous)} on file. Check the set was right before you save it.`),
+          btn(`Save ${lb(m.value)}`, (e) => busy(e.currentTarget, async () => { await api('POST', '/app/api/exercise-maxes', { exercise_id: m.exercise_id, value: m.value, note: `From ${m.weight} lb × ${m.reps}`, confirm: true }); fill(line, h('span', null, `${m.name} max saved: ${lb(m.value)}.${m.drives_weights ? ' Your weights use it from now on.' : ''}`)); engage.load().catch(() => {}); }), 'secondary'));
         return line;
       })) : null,
       nextUp ? h('p', null, `Next up: ${nextUp.title}, week ${nextUp.week} day ${nextUp.day}.`) : f.upcoming?.[0] && f.offline ? h('p', null, `Next up: ${f.upcoming[0].title}.`) : !f.offline && state.home?.message ? h('p', null, state.home.message) : null,

@@ -412,7 +412,7 @@ export function athleteProfile(ctx, ref, { parentView = false, from = null, to =
 // profile by the athlete, a parent or a coach (no testing day), which shows at once.
 export function parentFilter(ctx) {
   const all = ctx.db.get(`SELECT value FROM settings WHERE key = 'share_results'`)?.value === 'all';
-  return all ? '' : "AND (r.session_id IN (SELECT id FROM perf_sessions WHERE shared_at IS NOT NULL) OR (r.session_id IS NULL AND r.source IN ('athlete', 'parent', 'coach')))";
+  return all ? '' : "AND (r.session_id IN (SELECT id FROM perf_sessions WHERE shared_at IS NOT NULL) OR (r.session_id IS NULL AND r.source IN ('athlete', 'parent', 'coach', 'estimated')))";
 }
 
 // ---------- Testing days ----------

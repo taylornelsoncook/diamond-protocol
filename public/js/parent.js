@@ -320,7 +320,7 @@ function viewWorkout(main, tab = 'workout') {
   const name = a.first_name ?? a.name;
   const lead = { profile: `Everything about ${name}: the timeline, what's coming up, maxes, games, form checks, your sign-in and the devices signed in. `,
     team: `${name}'s groups: attendance, sprint bests and the team board, where you can write to the coach too. `,
-    sprint: `${name}'s sprint reps and lift checks: send one to the coach and see the analysis when it comes back. `,
+    sprint: `Pick an exercise, read its cues and film ${name}: the app tracks the joints and pictures the key moments, on this device. Sprint reps go to the coach. `,
     workout: `${name}'s program, logged under Athlete ID ${a.athlete_id ?? '…'}. ` }[tab];
   fill(main, top(SECTIONS.find(([k]) => k === tab)?.[1] ?? 'Workout'), subtabs, athleteChips(() => render()),
     h('p', { class: 'small muted', style: 'margin:0' }, lead, h('a', { href: src.replace('&embed=1', ''), target: '_blank', rel: 'noopener' }, 'Open full screen')),

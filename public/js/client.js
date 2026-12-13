@@ -108,7 +108,7 @@ function show(tab, anchor = null) {
     athleteGroups(where, { api });
     return;
   }
-  if (tab === 'sprint') {   // sprint reps sent to the coach and the analysis they send back (sprint-ui.js)
+  if (tab === 'sprint') {   // Mobile Coach: pick an exercise, its cues, film it; sprint reps go to the coach (sprint-ui.js, mobile-coach.js)
     fill(view, tabHead('Mobile Coach'), where);
     athleteSprint(where, { api });
     return;

@@ -4,6 +4,8 @@
 // device for this: it's read where it plays (the phone's own file right after upload, or the private play link).
 import { findEvents, framePoints, framesFromTracks } from './sprint-detect.js';
 import { toGray, pyramid, trackPoints } from './lk-track.js';
+import { fromLandmarks } from './lift-analyze.js';
+import { MARKER_KEYS, refill, toFrame, seedFrom } from './marker-track.js';
 
 const BASE = '/vendor/mediapipe/';
 let model = null, clock = 0;
@@ -131,4 +133,88 @@ export async function readPoses({ src, fileFps = 30, maxFps = 30, maxFrames = 12
   }
   v.removeAttribute('src'); v.load();
   return { frames, w, h, duration };
+}
+
+// ---------- Mobile Coach (December 13): the person's own joint markers, followed through the clip ----------
+// The model's reading of the frame a <video> is showing now (for placing the 13 markers on one clear frame).
+export async function poseNow(video) {
+  const lm = await loadModel();
+  clock += 1;
+  const res = lm.detectForVideo(video, clock);
+  return fromLandmarks(res?.landmarks?.[0], video.videoWidth, video.videoHeight);
+}
+// The device check: does this browser run the body tracker at all (WebAssembly with SIMD, which the model we serve
+// needs), and how long one frame takes (timed on a tiny blank picture, so it costs a second at most).
+const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+export function canRunTracker() {
+  const wasm = typeof WebAssembly === 'object';
+  let simd = false;
+  try { simd = wasm && WebAssembly.validate(SIMD); } catch { simd = false; }
+  return { wasm, simd, ua: typeof navigator === 'object' ? navigator.userAgent : '' };
+}
+export async function timeOneFrame() {
+  const lm = await loadModel();
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  c.getContext('2d').fillRect(0, 0, 256, 256);
+  clock += 1; lm.detectForVideo(c, clock);   // the first frame warms up
+  const t0 = performance.now();
+  for (let i = 0; i < 3; i++) { clock += 1; lm.detectForVideo(c, clock); }
+  return (performance.now() - t0) / 3;
+}
+// seeds: { nose, shoulderL, ... } in the video's own pixels, on the frame at seedT seconds. Reads the clip once from
+// start to end at up to `rate` frames a second (at most maxFrames): the model's points for every frame, and the markers
+// followed forward from the seed frame; then backward over the frames before it (up to 8 seconds of them are kept as
+// small grey pictures). A marker the flow loses is picked up again from the model's point in that frame. Answers
+// { frames: [{ t, p }] for lift-analyze.js, rows (each frame's markers and where each came from), w, h }.
+export async function trackMarkers({ src, seedT, seeds, rate = 30, maxFrames = 900, onProgress = () => {} }) {
+  onProgress('Loading the body tracker…', 0);
+  const lm = await loadModel();
+  const v = document.createElement('video');
+  v.muted = true; v.playsInline = true; v.preload = 'auto';
+  v.src = src;
+  await once(v, 'loadeddata');
+  const w = v.videoWidth, h = v.videoHeight, duration = v.duration || 0;
+  if (!duration) throw new Error('The video has no frames to read.');
+  const fps = Math.min(rate, maxFrames / duration);
+  const total = Math.max(1, Math.floor(duration * fps));
+  const scale = Math.min(1, 480 / w), cw = Math.round(w * scale), ch = Math.round(h * scale);
+  const canvas = document.createElement('canvas'); canvas.width = cw; canvas.height = ch;
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  const down = (pts) => Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, p ? [p[0] * scale, p[1] * scale] : null]));
+  const up = (pts) => Object.fromEntries(Object.entries(pts).map(([k, p]) => [k, p ? [p[0] / scale, p[1] / scale] : null]));
+  const seedIdx = Math.min(total - 1, Math.max(0, Math.round(seedT * fps - 0.5)));
+  const keepBack = Math.round(fps * 8);
+  const model = new Array(total).fill(null), times = new Array(total).fill(0), rows = new Array(total).fill(null);
+  const buffer = new Map();
+  let prev = null;
+  for (let i = 0; i < total; i++) {
+    v.currentTime = (i + 0.5) / fps;
+    await once(v, 'seeked');
+    times[i] = v.currentTime;
+    clock += 1;
+    model[i] = fromLandmarks(lm.detectForVideo(v, clock)?.landmarks?.[0], w, h);
+    if (i < seedIdx - keepBack) { if (i % 10 === 0) onProgress(`Reading the video… ${Math.round((i / total) * 100)}%`, i / total); continue; }
+    g.drawImage(v, 0, 0, cw, ch);
+    const pyr = pyramid(toGray(g.getImageData(0, 0, cw, ch).data, cw, ch), cw, ch);
+    if (i < seedIdx) buffer.set(i, pyr);
+    else if (i === seedIdx) { rows[i] = { points: { ...seeds }, source: Object.fromEntries(MARKER_KEYS.map((k) => [k, seeds[k] ? 'flow' : 'none'])) }; buffer.set(i, pyr); prev = pyr; }
+    else {
+      const flowed = up(trackPoints(prev, pyr, down(rows[i - 1].points)));
+      const { points, refilled } = refill(flowed, model[i]);
+      rows[i] = { points, source: Object.fromEntries(MARKER_KEYS.map((k) => [k, refilled.includes(k) ? 'model' : points[k] ? 'flow' : 'none'])) };
+      prev = pyr;
+    }
+    if (i % 10 === 0) onProgress(`Tracking your markers… ${Math.round((i / total) * 100)}%`, i / total);
+  }
+  for (let i = seedIdx - 1; i >= 0; i--) {
+    const a = buffer.get(i + 1), b = buffer.get(i);
+    if (!a || !b || !rows[i + 1]) { rows[i] = { points: seedFrom(model[i]), source: Object.fromEntries(MARKER_KEYS.map((k) => [k, model[i]?.[k] ? 'model' : 'none'])) }; continue; }
+    const flowed = up(trackPoints(a, b, down(rows[i + 1].points)));
+    const { points, refilled } = refill(flowed, model[i]);
+    rows[i] = { points, source: Object.fromEntries(MARKER_KEYS.map((k) => [k, refilled.includes(k) ? 'model' : points[k] ? 'flow' : 'none'])) };
+  }
+  buffer.clear();
+  v.removeAttribute('src'); v.load();
+  onProgress('Measuring…', 1);
+  return { frames: rows.map((r, i) => ({ t: times[i], p: toFrame(r?.points, model[i]) })), rows, w, h, fps };
 }

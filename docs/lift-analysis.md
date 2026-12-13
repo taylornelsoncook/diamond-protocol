@@ -4,7 +4,7 @@ What the lift analysis does, where each number comes from, how sure we are, and 
 
 ## How it works
 
-1. The video is read **on the phone or computer** by Google's MediaPipe Pose Landmarker (already in `public/vendor/mediapipe/`, the "full" model, up to 30 frames a second, 1,200 frames at most; `sprint-auto.js` `readPoses`). The video never leaves the device. Only the numbers are saved (`lift_analyses.measured`, at most 120 KB).
+1. The video is read **on the phone or computer** by Google's MediaPipe Pose Landmarker (already in `public/vendor/mediapipe/`, the "full" model, up to 30 frames a second, 1,200 frames at most; `sprint-auto.js` `readPoses`). The analysis runs on the device; the numbers are saved in `lift_analyses.measured` (at most 120 KB). Since December 13 the video is also kept, as one of the athlete's form checks in the private clips bucket (see below).
 2. `public/js/lift-analyze.js` (pure, shared by the browser and the server) turns 33 body points a frame into:
    - the view (side or front) and the camera's side,
    - a bar track (the midpoint of the wrists), scaled to metres from the athlete's height (nose to ankle ≈ 0.89 × height; 1.70 m assumed when no height is typed, ±12%; ±5% with a height),
@@ -13,6 +13,18 @@ What the lift analysis does, where each number comes from, how sure we are, and 
 3. Each lift in `src/services/lifts.js` lists its checks: which measure, at which moment, the target band, the borderline band and a weight (safety checks count double). A saved analysis is **graded when read** against the owner's bands (setting `lift_references`), so changing a band re-grades every analysis.
 4. **Ratings:** on target, borderline, fix, variant (a different version of the lift, e.g. a push press read as a strict press), note. A value within the measuring error of a line is called "borderline, within the measuring error", never a fix.
 5. **Score per rep:** 100 − 4 × weight per borderline − 10 × weight per fix. The report gives a verdict, what each rep showed, what works, how it was measured and the three things to work on next session.
+
+## Mobile Coach (December 13 rebuild)
+
+The owner asked for one flow instead of the Lift analysis / Lift library / References tabs: pick any exercise (the whole exercise library plus the sprint tests), read its cues, label and choose the video, place the joint markers (head, shoulders, elbows, wrists, hips, knees, ankles), track them through the clip, and see pictures of the key moments.
+
+- **Markers, then tracking.** On one clear frame the pose model places the 13 markers and the person drags any that are off (or taps them all). From that frame each marker is followed both ways with pyramidal Lucas–Kanade optical flow (the same tracker as the sprint evaluator's Track my taps). Where the flow loses a marker (blur, an arm crossing the body) the model's point in that frame takes over when it is confident, so a marker is never guessed. The pyramid now blurs (1 4 6 4 1) before each halving and uses 4 levels: without that, a point moving 20 px a frame (a fast rep at 30 fps) was lost.
+- **Key moments.** Each lift lists the moments worth a picture and what each view can measure there. Back squat, bottom: hip below the knee in cm (+ = below parallel), thigh from level, knee, hip, torso and shin angles, heels, bar over midfoot; from the front: hip shift (with which way), knees vs feet, shoulder tilt. **Hip shift needs a front or back video;** a side-on clip says so on every picture.
+- **Any exercise.** An exercise that isn't one of the 25 lifts is matched by name ("Barbell Back Squat" is graded as a back squat) or else analysed by its movement tag (squat, hinge, push, pull, lunge, jump, other): the joints are measured at the start, the far point and the finish, and nothing is graded because there's no researched norm for it.
+- **Pictures stay on the device.** They are drawn in the browser on the video's own frames. Saving keeps the numbers and the joints at each key moment (as fractions of the picture), so a saved check redraws stick figures; no picture is stored.
+- **The video is kept with the athlete's form checks** (owner, December 13: "store it to the same account as we do the lifts from inside the workout programs"). After saving, the clip goes to the private clips bucket (`FORMCHECK_S3_BUCKET`, e.g. `dp-athlete-videos`) exactly like a form check sent from a workout: a one-time signed upload, checked on arrival, short-lived play links, kept `form_check_keep_days` (90 by default) and removed with the family. It never touches the server's disk or the public exercise-video bucket. Until that bucket is set up, only the numbers are saved and the page says so.
+- **Phones.** The model is MediaPipe's WebAssembly build with SIMD: Safari runs it from iOS 16.4 (iPhone 8 and newer can update to that). Speed is the practical limit: an older phone reads a few frames a second, so a 10-second clip can take minutes. The page times one frame first, reads fewer frames on a slow phone and says so. The owner chose to tell iPhone 13 and older that it may be slow or not run; a web page can't read the iPhone model, so this is a notice for everyone plus a hard banner only where the tracker can't run at all.
+- **Not yet checked on real footage.** The flow was run end to end in Chromium on a made-up clip; accuracy on a real squat (about 3 to 6° side-on for hips and knees) still needs the owner's own test video.
 
 ## The 25 lifts
 
@@ -51,5 +63,5 @@ Every check names its source; "published" means a study measured it, "coaching" 
 
 ## Things for the owner and the lawyer
 
-- Analysing videos of minors: processing stays on the device and only numbers are stored, but the consent and the media release should say that athletes' form is analysed by software. Ask the lawyer.
+- Analysing videos of minors: processing runs on the device, and the video is kept privately with the athlete's form checks for 90 days, so the consent and the media release should say that athletes' form is analysed by software. Ask the lawyer.
 - It's a coaching aid, not a medical or injury assessment. The app says so.

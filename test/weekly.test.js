@@ -79,7 +79,7 @@ test('Monday: last week\'s notes are drafted from the facts; a coach reads, chan
   const list = (await coach('GET', '/v1/weekly-notes')).body;
   assert.deepEqual([list.mode, list.weeks[0].week_start, list.weeks[0].drafts, list.data.length], ['review', '2026-10-12', 2, 2]);
   const avaNote = list.data.find((n) => n.client_name === 'Ava Lopez'), kaiNote = list.data.find((n) => n.client_name === 'Kai Jensen');
-  assert.deepEqual([avaNote.facts.planned, avaNote.facts.done, avaNote.facts.sets, avaNote.facts.minutes, avaNote.facts.streak, avaNote.facts.top_lift.name, avaNote.facts.top_lift.e1rm, avaNote.facts.top_lift.change], [3, 3, 2, 150, 2, 'Back squat', 239, 17]);
+  assert.deepEqual([avaNote.facts.planned, avaNote.facts.done, avaNote.facts.sets, avaNote.facts.minutes, avaNote.facts.streak, avaNote.facts.top_lift.name, avaNote.facts.top_lift.e1rm, avaNote.facts.top_lift.change], [3, 3, 2, 150, 2, 'Back squat', 236, 18]);
   assert.match(avaNote.body, /^Ava: 3 of 3 workouts done, 2 clean weeks in a row/);
   assert.match(kaiNote.body, /^Kai: 1 of 3 workouts last week. 2 slipped/);
   // Today says so.

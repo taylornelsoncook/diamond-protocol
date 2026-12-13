@@ -9,7 +9,7 @@ import { getSetting } from './families.js';
 import { writeXlsx } from './xlsx.js';
 
 const restText = (s) => (s == null ? '' : s === 0 ? 'none' : s >= 60 ? `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `${s} s`);
-export const loadText = (x) => (x.load_text ? x.load_text : x.load_test ? `${x.load_pct}% of ${LOAD_TESTS[x.load_test] ?? x.load_test} max` : '');
+export const loadText = (x) => (x.load_text ? x.load_text : x.load_test ? `${x.load_pct}% of ${x.load_test === 'own' ? 'their' : LOAD_TESTS[x.load_test] ?? x.load_test} max` : '');
 const safeSheetName = (s, taken) => {
   let base = String(s).replace(/[\\/*?:[\]]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 31) || 'Workout';
   let name = base, n = 2;

@@ -64,7 +64,7 @@ before(async () => {
   }
   await coach('POST', `/v1/programs/${program.id}/assign`, { client_id: ava.id });
   app.ctx.db.run(`UPDATE assignments SET start_date = '2026-07-01T00:00:00Z' WHERE client_id = ?`, ava.id);   // on the program since July
-  // July: one workout at 135. August: three at 155 (Epley: 135×5 → 157.5; 155×5 → 180.8).
+  // July: one workout at 135. August: three at 155 (the rep table, 5 reps = 87%: 135×5 → 155.2; 155×5 → 178.2).
   logged(ava, '2026-07-20T16:00:00Z', 135);
   for (const d of ['2026-08-03', '2026-08-10', '2026-08-24']) logged(ava, `${d}T16:00:00Z`, 155);
   logged(cal, '2026-08-05T16:00:00Z', 95);
@@ -85,7 +85,7 @@ test('the month\'s facts, written once the month ends: members and anyone who di
   assert.deepEqual([list.months[0].month, list.months[0].drafts, list.mode], ['2026-08', 1, 'review']);
   const d = list.data[0].data;
   assert.deepEqual([d.workouts, d.expected, d.workouts_prev, d.sets, d.minutes, d.effort_avg, d.attended, d.checkins, d.days, d.program], [3, 9, 1, 15, 120, 7, 1, 2, 31, 'Strength block']);
-  assert.deepEqual(d.strength, [{ exercise_id: squat.id, name: 'Back squat', e1rm: 181, top: 155, before: 158, change: 23 }]);
+  assert.deepEqual(d.strength, [{ exercise_id: squat.id, name: 'Back squat', e1rm: 178, top: 155, before: 155, change: 23 }]);
   const again = (await coach('POST', '/v1/monthly-reports/generate', { month: '2026-08' })).body;
   assert.deepEqual([again.drafts, again.skipped, again.already], [0, 0, 2], 'running it twice changes nothing');
   assert.equal(facts(app.ctx, ben.id, '2026-08').quiet, true);
@@ -108,7 +108,7 @@ test('a coach adds a line and sends it: the parents get the email, the portal sh
   const full = (await coach('GET', `/v1/monthly-reports/${r.id}`)).body;
   assert.match(full.text, /^Ava's August 2026 at /);
   assert.match(full.text, /Workouts logged: 3 of about 9 on the program's pace \(2 more than the month before\)\. Program: Strength block\./);
-  assert.match(full.text, /Back squat: 181 lb \(up 23 lb\)/);
+  assert.match(full.text, /Back squat: 178 lb \(up 23 lb\)/);
   assert.match(full.text, /From Coach Riley: Ava's squat depth/);
   assert.doesNotMatch(full.text, /\$/, 'no money in it');
   const before = app.ctx.db.get('SELECT COUNT(*) AS n FROM outbox').n;

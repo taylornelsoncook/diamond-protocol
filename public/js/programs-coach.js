@@ -28,7 +28,7 @@ const LEVELS = ['Beginner', 'Intermediate', 'Advanced', 'All levels'];
 const SETTINGS = { facility: 'In the facility', remote: 'Out of the facility', both: 'Both' };
 const sportInput = (value = '') => input({ value: value ?? '', maxlength: '40', list: 'dp-sport-list', placeholder: 'Baseball, Football, Any', autocomplete: 'off', 'aria-label': 'Sport' });
 const sportList = (progs) => h('datalist', { id: 'dp-sport-list' }, [...new Set(['Baseball', 'Softball', 'Football', 'Basketball', 'Soccer', 'Volleyball', 'Track', 'Any sport', ...progs.map((p) => p.sport).filter(Boolean)])].map((x) => h('option', { value: x })));
-const loadText = (x) => (x.load_test ? `${x.load_pct}% of ${LOAD_LIFT[x.load_test]} max` : null);
+const loadText = (x) => (x.load_test ? `${x.load_pct}% of ${x.load_test === 'own' ? 'their' : LOAD_LIFT[x.load_test]} max` : null);
 const textarea = (value = '', attrs = {}) => { const t = h('textarea', { class: 'dp-input', ...attrs }); t.value = value ?? ''; return t; };
 const bar = (pct, label) => h('div', { class: 'eg-bar', role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(Math.round(pct)), 'aria-label': label }, h('span', { style: `width:${Math.max(0, Math.min(100, pct))}%` }));
 
@@ -1548,13 +1548,13 @@ function copyWorkoutDialog(p, w, reload) {
 }
 // Load inputs: a percent of a tested max, or the coach sets the weight.
 function loadFields(x) {
-  const lt = select([['', 'Weight: coach sets it'], ['squat_1rm', '% of back squat max'], ['bench_1rm', '% of bench press max'], ['power_clean_1rm', '% of power clean max']], { value: x?.load_test ?? '', 'aria-label': 'Weight from a tested max' });
+  const lt = select([['', 'Weight: coach sets it'], ['own', "% of the athlete's max for this exercise"], ['squat_1rm', '% of back squat max'], ['bench_1rm', '% of bench press max'], ['power_clean_1rm', '% of power clean max']], { value: x?.load_test ?? '', 'aria-label': 'Weight from a tested max' });
   const lp = input({ type: 'number', min: '30', max: '110', inputmode: 'numeric', placeholder: '%', 'aria-label': 'Percent of max', value: x?.load_pct ? String(x.load_pct) : '' });
   const sync = () => { lp.disabled = !lt.value; };
   lt.addEventListener('change', sync); sync();
   return { lt, lp, body: () => (lt.value ? { load_test: lt.value, load_pct: Number(lp.value) } : { load_test: null }),
     el: h('div', { class: 'stack-tight' }, h('div', { class: 'row' }, h('div', { class: 'grow' }, lt), h('div', { style: 'width:90px' }, lp)),
-      h('span', { class: 'small muted' }, 'A weight from a max updates itself each time the athlete tests again, rounded to 5 lb, and is lighter after a rough check-in.')) };
+      h('span', { class: 'small muted' }, 'A weight from a max updates itself whenever the athlete\'s max changes (a test, This is my max, or a better set), rounded to 5 lb, and is lighter after a rough check-in. "This exercise" uses the max saved for whatever exercise is in the slot.')) };
 }
 // One exercise in a workout: change its sets and weight, swap it for another exercise in the same slot, or remove it
 // (with Undo, which puts it back in the same place).

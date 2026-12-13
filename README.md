@@ -163,7 +163,7 @@ Leads show as a list (search, stage, source, stale only, sort) or a pipeline boa
 
 **Text messages:** parents turn texts on in the parent portal (Family tab) with their mobile number and get a confirmation text. Then they get a reminder the day before each booked session (one per family, skipped for bookings made less than a day ahead), a text when an athlete moves off the waitlist, when you cancel a session, and when a membership payment doesn't go through. Replying STOP turns texts off, START turns them back on, HELP gets a short answer, and any other reply is emailed to the owners. Each kind can be turned off in Hours & settings. With `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_FROM` set they're sent through Twilio; without them they're only logged under API & integrations → Texts. `SMS_ONLY_TO` limits real texts on a staging copy.
 
-**DP Coach iPhone app** (`ios/`): your pocket point of sale with Tap to Pay on iPhone. See `ios/README.md` to build it.
+**Diamond Protocol-Coach iPhone app** (`ios/`): your pocket point of sale with Tap to Pay on iPhone. See `ios/README.md` to build it.
 
 **Client app** (`/app?token=…`): each client gets a private link. It shows their next workout and progress through the program. Each exercise opens with its demo video, cues, last time's numbers and best weight; athletes log every set (weight and reps), with a rest timer between sets, rate how hard it was (1 to 10) and leave a note. Everything is kept on the phone as it's logged, so a workout done with no signal is sent when the connection returns, and never twice. The done screen shows sets, time, effort and new bests; the latest workout can be reopened for 2 hours. Coming up lists the next three workouts, and finished workouts open to show every set. Logging a workout on the weight-room screen and in the app counts once. Paused, canceled or archived athletes see a message instead of workouts.
 
@@ -223,7 +223,7 @@ src/
   services/jobs.js      job runner: run history, owner alerts, one-copy lease
 public/                 dashboard and client app (plain JavaScript, no build step)
 test/                   end-to-end tests (API, point of sale, Stripe against a stand-in Stripe server)
-ios/                    DP Coach iPhone app (SwiftUI + Stripe Terminal)
+ios/                    Diamond Protocol-Coach and Diamond Protocol-Athlete iPhone apps (SwiftUI + Stripe Terminal)
 ```
 
 Security in place: passwords hashed with scrypt; sessions in HttpOnly cookies; API keys and sessions stored only as hashes; cross-site request protection; strict content security policy and hardening headers (HSTS, frame, permissions and opener policies); parameterized SQL everywhere; input validation with clear messages; API keys can't manage other keys or webhooks; rate limits on every public endpoint; an optional "are you a person" check (Cloudflare Turnstile) on the public forms. `docs/security-audit-2026-11.md` walks the usual pre-launch checklist item by item.
@@ -253,7 +253,7 @@ Memberships are billed on the 1st of the month: a membership started mid-month i
 To change a client's card from the dashboard, open the client → Membership → **Change card**: Stripe's secure card page opens in a new tab, the card is typed there (never on this site) and shows on the client page as soon as Stripe hands back. **Copy link to send** gives the family the same page.
 
 With a Stripe key, everything runs through Stripe:
-- **In person:** Tap to Pay on iPhone (in the DP Coach app) and Stripe smart readers at the front desk (sent from the dashboard, no app needed).
+- **In person:** Tap to Pay on iPhone (in the Diamond Protocol-Coach app) and Stripe smart readers at the front desk (sent from the dashboard, no app needed).
 - **Saved cards:** from a tap (when the client agrees), or from a secure Stripe link you send them. Card details never touch this server.
 - **Memberships:** this app runs the monthly billing clock and charges the saved card through Stripe.
 - **Stripe webhooks** go to `https://your-domain/stripe/webhook`. Subscribe to `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `payment_intent.amount_capturable_updated`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `charge.dispute.created`, `payment_method.automatically_updated`.

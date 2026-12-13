@@ -85,10 +85,10 @@ export function logout(ctx, raw) {
 // "Chrome on Mac", "DP Coach app on iPhone": enough to recognize your own devices.
 export function deviceLabel(ua, kind) {
   const s = String(ua || '');
-  if (!s) return kind === 'app' ? 'DP Coach app' : 'Unknown device';
+  if (!s) return kind === 'app' ? 'Diamond Protocol-Coach app' : 'Unknown device';
   const os = /iPhone/.test(s) ? 'iPhone' : /iPad/.test(s) ? 'iPad' : /Android/.test(s) ? 'Android' : /Mac OS X|Macintosh/.test(s) ? 'Mac'
     : /Windows/.test(s) ? 'Windows' : /CrOS/.test(s) ? 'Chromebook' : /Linux/.test(s) ? 'Linux' : null;
-  const br = kind === 'app' || /DPCoach|DP%20Coach/i.test(s) ? 'DP Coach app' : /Edg\//.test(s) ? 'Edge' : /Firefox\/|FxiOS/.test(s) ? 'Firefox' : /CriOS|Chrome\//.test(s) ? 'Chrome'
+  const br = kind === 'app' || /DPCoach|DP%20Coach/i.test(s) ? 'Diamond Protocol-Coach app' : /Edg\//.test(s) ? 'Edge' : /Firefox\/|FxiOS/.test(s) ? 'Firefox' : /CriOS|Chrome\//.test(s) ? 'Chrome'
     : /Safari\//.test(s) ? 'Safari' : /node|undici|curl|python|okhttp/i.test(s) ? 'Script' : 'Browser';
   return os ? `${br} on ${os}` : br;
 }

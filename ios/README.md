@@ -4,8 +4,8 @@ Two apps come out of this folder, from one Xcode project (`project.yml`):
 
 | App | Who | What it is |
 | --- | --- | --- |
-| **Diamond Protocol** (`DiamondProtocol/`, bundle `com.diamondprotocol.app`) | Parents and athletes | The portal at `/client` in a native shell, with Apple push notifications, Face ID lock, a door check-in scanner, welcome screens, an offline screen, downloads to the share sheet, and the camera for form checks and sprint clips. |
-| **DP Coach** (`DiamondCoach/`, bundle `com.diamondprotocol.coach`) | Owner, coaches, front desk | Today and rosters, Charge with Tap to Pay, the Testing stopwatch, Clients, and the whole dashboard in a tab. |
+| **Diamond Protocol-Athlete** (home screen "DP Athlete"; `DiamondProtocol/`, bundle `com.diamondprotocol.app`) | Parents and athletes | The portal at `/client` in a native shell, with Apple push notifications, Face ID lock, a door check-in scanner, welcome screens, an offline screen, downloads to the share sheet, and the camera for form checks and sprint clips. |
+| **Diamond Protocol-Coach** (home screen "DP Coach"; `DiamondCoach/`, bundle `com.diamondprotocol.coach`) | Owner, coaches, front desk | Today and rosters, Charge with Tap to Pay, the Testing stopwatch, Clients, and the whole dashboard in a tab. |
 
 Neither has been compiled yet (there's no Mac in the cloud). The first build on a Mac may need small Swift fixes; Xcode suggests them.
 
@@ -14,7 +14,7 @@ Neither has been compiled yet (there's no Mac in the cloud). The first build on 
 You need a Mac with Xcode 16 or newer and your Apple Developer account.
 
 1. Install XcodeGen: `brew install xcodegen`
-2. In this `ios` folder, run `xcodegen`. It makes `DiamondProtocol.xcodeproj` (and fetches Stripe's Terminal SDK for DP Coach).
+2. In this `ios` folder, run `xcodegen`. It makes `DiamondProtocol.xcodeproj` (and fetches Stripe's Terminal SDK for the Coach app).
 3. Open the project. For each of the three targets (DiamondProtocol, DiamondProtocolNotifications, DiamondCoach), under Signing & Capabilities pick your team. Xcode registers the bundle IDs, the App Group `group.com.diamondprotocol.app`, push notifications and the associated domain for you.
 4. Run **DiamondProtocol** on your iPhone. A test build talks to the live server; tap the version number in App settings 7 times to switch it to staging.
 
@@ -28,11 +28,11 @@ You need a Mac with Xcode 16 or newer and your Apple Developer account.
 - **Digital sales**: programs, courses and plans marked *App only* are hidden in the app (Apple's in-app purchase rule). The owner can switch to a "Buy on our website" button under Settings → iPhone app, only if the app is offered on the United States App Store alone.
 - **Pages from other sites** (Stripe's card page, videos) open in Safari inside the app; closing it reloads the page behind. Phone numbers, emails and calendar links open the phone's own apps.
 
-## DP Coach
+## Diamond Protocol-Coach
 
 Tap to Pay on iPhone needs Apple's approval (request it at developer.apple.com → Tap to Pay on iPhone). Until then the app builds without it: charges use Stripe's simulated reader (Settings → Use simulated reader, with Stripe test keys), the card on file or cash. Once approved, add `com.apple.developer.proximity-reader.payment.acceptance: true` under the DiamondCoach entitlements in `project.yml`, run `xcodegen` again and rebuild.
 
-`test/ios-contract.test.js` checks every field DP Coach reads against the real server.
+`test/ios-contract.test.js` checks every field the Coach app reads against the real server.
 
 ### Test without real money
 

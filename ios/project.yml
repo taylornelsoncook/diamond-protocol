@@ -40,7 +40,7 @@ targets:
     info:
       path: DiamondProtocol/Info.plist
       properties:
-        CFBundleDisplayName: Diamond Protocol
+        CFBundleDisplayName: DP Athlete   # App Store name: Diamond Protocol-Athlete (a home screen shows ~12 letters)
         LSApplicationCategoryType: public.app-category.health-fitness
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
@@ -71,7 +71,7 @@ targets:
     info:
       path: NotificationService/Info.plist
       properties:
-        CFBundleDisplayName: Diamond Protocol Notifications
+        CFBundleDisplayName: DP Athlete Notifications
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
@@ -93,17 +93,17 @@ targets:
     info:
       path: DiamondCoach/Info.plist
       properties:
-        CFBundleDisplayName: DP Coach
+        CFBundleDisplayName: DP Coach   # App Store name: Diamond Protocol-Coach
         ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIUserInterfaceStyle: Dark
         NSLocationWhenInUseUsageDescription: Stripe uses your location to protect card payments you take with this app.
-        NSBluetoothAlwaysUsageDescription: DP Coach connects to Bluetooth card readers to take payments.
+        NSBluetoothAlwaysUsageDescription: Diamond Protocol-Coach connects to Bluetooth card readers to take payments.
         DPServerURL: https://app.diamondprotocol.org
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: DP Coach connects to your Diamond Protocol server on this network while you're testing.
+        NSLocalNetworkUsageDescription: Diamond Protocol-Coach connects to your Diamond Protocol server on this network while you're testing.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.diamondprotocol.coach

@@ -10,10 +10,10 @@
 	<key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
 	<key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>DPServerURL</key><string>https://app.diamondprotocol.org</string>
-	<key>NSBluetoothAlwaysUsageDescription</key><string>DP Coach connects to Bluetooth card readers to take payments.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Diamond Protocol-Coach connects to Bluetooth card readers to take payments.</string>
 	<key>NSLocationWhenInUseUsageDescription</key><string>Stripe uses your location to protect card payments you take with this app.</string>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-	<key>NSLocalNetworkUsageDescription</key><string>DP Coach connects to your Diamond Protocol server on this network while you're testing.</string>
+	<key>NSLocalNetworkUsageDescription</key><string>Diamond Protocol-Coach connects to your Diamond Protocol server on this network while you're testing.</string>
 	<key>UILaunchScreen</key><dict/>
 	<key>UIUserInterfaceStyle</key><string>Dark</string>
 	<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string></array>

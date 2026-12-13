@@ -6,6 +6,7 @@ struct RootView: View {
     @EnvironmentObject var web: WebController
     @EnvironmentObject var lock: AppLock
     @ObservedObject var scanner = Scanner.shared
+    @ObservedObject var push = PushManager.shared
     @State private var welcome = !Onboarding.done
 
     var body: some View {
@@ -23,6 +24,12 @@ struct RootView: View {
         }
         .animation(.easeInOut(duration: 0.2), value: welcome)
         .onAppear { web.start() }
+        .alert("Turn on notifications?", isPresented: $push.askReason) {
+            Button("Turn on") { push.requestNow() }
+            Button("Not now", role: .cancel) {}
+        } message: {
+            Text("Session reminders, schedule changes, waitlist spots and messages from your coach come through notifications. We don't send ads. You can change this any time in App settings.")
+        }
         .sheet(isPresented: $web.showSettings) { SettingsView().environmentObject(web).environmentObject(lock) }
         .sheet(isPresented: $scanner.isShowing) { ScannerSheet().environmentObject(web) }
         .sheet(item: Binding(get: { web.external.map(ExternalPage.init) }, set: { if $0 == nil { web.external = nil; web.reload() } })) { page in

@@ -72,7 +72,7 @@ struct SettingsView: View {
         case .denied:
             Button { push.openSystemSettings() } label: { Label { HStack { Text("Notifications are off"); Spacer(); Text("Turn on").foregroundStyle(Theme.greenBright) } } icon: { Image(systemName: "bell.slash") } }
         default:
-            Button { push.signedIn() } label: { Label("Turn on notifications", systemImage: "bell") }.disabled(web.signedIn == nil)
+            Button { push.requestNow() } label: { Label("Turn on notifications", systemImage: "bell") }.disabled(web.signedIn == nil)
         }
     }
 

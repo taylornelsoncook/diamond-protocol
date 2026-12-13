@@ -18,6 +18,9 @@ final class TapToPay: NSObject, ObservableObject {
     @Published var status: String = "Not connected"
     @Published var progress: Float?
     @Published var prompt: String?
+    /// Tap to Pay shows only once Apple grants the entitlement: set DPTapToPay to true in project.yml (beside the
+    /// entitlement line) after approval. Until then the app never offers it, so App Review never meets a button that can't work.
+    static let available: Bool = (Bundle.main.object(forInfoDictionaryKey: "DPTapToPay") as? Bool) ?? false
     /// Use Stripe's simulated reader: works in the iOS Simulator and with Stripe test keys, no card needed.
     @Published var simulated: Bool = UserDefaults.standard.bool(forKey: "simulatedReader") {
         didSet { UserDefaults.standard.set(simulated, forKey: "simulatedReader") }

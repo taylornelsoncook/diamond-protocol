@@ -101,9 +101,10 @@ targets:
         NSLocationWhenInUseUsageDescription: Stripe uses your location to protect card payments you take with this app.
         NSBluetoothAlwaysUsageDescription: Diamond Protocol-Coach connects to Bluetooth card readers to take payments.
         DPServerURL: https://app.diamondprotocol.org
+        DPTapToPay: false   # true once Apple approves Tap to Pay and the entitlement line above is added
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Diamond Protocol-Coach connects to your Diamond Protocol server on this network while you're testing.
+        NSLocalNetworkUsageDescription: Diamond Protocol-Coach connects to your business's Diamond Protocol server when it runs on this network.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.diamondprotocol.coach

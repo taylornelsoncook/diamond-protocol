@@ -1,5 +1,6 @@
 import { h, fill, toast, busy, videoEmbed, playIcon, btn } from './ui.js';
 import { inApp, openAppSettings } from './native-bridge.js';
+import { blockedPeople } from './moderate-ui.js';
 import { createEngage, ENGAGE_TABS, tabIcon, engageDots } from './engage-view.js';
 import { athleteSprint } from './sprint-ui.js';
 import { athleteGroups } from './groups-ui.js';
@@ -131,7 +132,7 @@ async function refresh() {
 let feedEl = null;
 function feedCard() {
   if (!feedEl) feedEl = h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'Team feed'),
-    feedBlock({ get: (q) => api('GET', `/app/api/feed${q}`), post: (p, b) => api('POST', `/app/api/feed${p}`, b), del: (p) => api('DELETE', `/app/api/feed${p}`) }, { compact: true, limit: 5, empty: 'Nothing from your coaches yet.' }));
+    feedBlock({ get: (q) => api('GET', `/app/api/feed${q}`), post: (p, b) => api('POST', `/app/api/feed${p}`, b), del: (p) => api('DELETE', `/app/api/feed${p}`), moderate: (p, b) => api('POST', `/app/api${p}`, b) }, { compact: true, limit: 5, empty: 'Nothing from your coaches yet.' }));
   return feedEl;
 }
 // The Profile tab (the builder redesign, step 5; owner's ask: "everything under one link"): who they are, their
@@ -158,6 +159,7 @@ function renderProfile(where) {
     reminderPanel(),
     signInPanel(),
     devicesPanel(),
+    h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'Blocked people'), blockedPeople((p) => api('GET', `/app/api${p}`), (p) => api('DELETE', `/app/api${p}`))),
     inApp() ? h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'This app'), h('p', { class: 'dp-panel-sub' }, 'Notifications, Face ID, and deleting your account.'), btn('App settings', () => openAppSettings(), 'secondary')) : null,
     h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, 'Everything you did'), h('p', { class: 'dp-panel-sub' }, 'Workouts, results, maxes, sprint reps, form checks, check-ins, sessions, badges and reading, newest first.'),
       timelineBlock((p) => api('GET', p), '/app/api/timeline', { empty: 'Nothing here yet. Log a workout or check in and it lands here.' })),

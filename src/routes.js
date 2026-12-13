@@ -35,6 +35,7 @@ import * as maxes from './services/maxes.js';
 import * as maxreport from './services/maxreport.js';
 import * as timeline from './services/timeline.js';
 import * as feed from './services/feed.js';
+import * as moderation from './services/moderation.js';
 import * as progress from './services/progress.js';
 import * as programexport from './services/programexport.js';
 import * as events from './services/events.js';
@@ -986,6 +987,10 @@ export const routes = [
   ['GET', '/app/api/feed', 'client', 'Client app', 'The team feed: posts to everyone, your teams and your program, pinned first; with the bumps and comments. ?before=, ?limit=.', (ctx, r) => feed.listForClient(ctx, r.client, r.query)],
   ['POST', '/app/api/feed/:id/react', 'client', 'Client app', 'Fist bump a post (toggles; on: true|false to set).', (ctx, r) => feed.react(ctx, r.params.id, { client_id: r.client.id, name: r.client.name }, r.body.on)],
   ['POST', '/app/api/feed/:id/comments', 'client', 'Client app', 'Comment on a post: body (up to 1,000 characters).', (ctx, r) => feed.comment(ctx, r.params.id, { client_id: r.client.id, name: r.client.name.split(' ')[0] }, r.body), 201],
+  ['POST', '/app/api/reports', 'client', 'Client app', 'Report a comment on the team feed or a message on a group board: kind (feed_comment | group_message), id, reason (optional, up to 300 characters). It is hidden at once and the owners are told.', (ctx, r) => moderation.report(ctx, r.body, { client: r.client })],
+  ['POST', '/app/api/blocks', 'client', 'Client app', 'Block the person who wrote a comment or board message: kind, id. Nothing they write shows to you after that.', (ctx, r) => moderation.block(ctx, r.body, { client: r.client }), 201],
+  ['GET', '/app/api/blocks', 'client', 'Client app', 'The people you blocked (first names only).', (ctx, r) => moderation.listBlocks(ctx, { client: r.client })],
+  ['DELETE', '/app/api/blocks/:id', 'client', 'Client app', 'Unblock someone.', (ctx, r) => moderation.unblock(ctx, r.params.id, { client: r.client })],
   ['DELETE', '/app/api/feed/comments/:id', 'client', 'Client app', 'Take back your own comment.', (ctx, r) => feed.removeComment(ctx, r.params.id, { client_id: r.client.id })],
   ['GET', '/app/api/timeline', 'client', 'Client app', 'Your timeline: everything you did, newest first (workouts, results once shared, maxes, sprint reps, form checks, check-ins, sessions, badges, reading, steps up, purchases). ?kind=, ?before=, ?limit=.', (ctx, r) => timeline.timelineFor(ctx, r.client.id, { kind: r.query.kind || null, before: r.query.before || null, limit: r.query.limit, view: 'athlete' })],
   // Your sign-in (owner's ask: change the password from the app's Profile tab too). The password belongs to the athlete's

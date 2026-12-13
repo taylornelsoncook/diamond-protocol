@@ -1,4 +1,5 @@
 import { h, fill, toast, money, busy, btn, field, input, select, panel, videoEmbed } from './ui.js';
+import { blockedPeople } from './moderate-ui.js';
 import { sparkline, fmtResult, fmtDate as fmtDay } from './charts.js';
 import { createEngage, ENGAGE_TABS, tabIcon, engageDots } from './engage-view.js';
 import { dataSummary } from './dataimport-ui.js';
@@ -440,7 +441,7 @@ function packExpiry(credits) {
 // The team feed (version 78): the coaches' posts to everyone, your athletes' teams and their programs; bump and comment as the parent.
 function teamFeedPanel() {
   return panel('Team feed', { subtitle: 'From the coaches, for everyone, your athletes\' teams and their programs.' },
-    feedBlock({ get: (q) => get(`feed${q}`), post: (p, b) => post(`feed${p}`, b), del: (p) => api('DELETE', `feed${p}`) }, { compact: true, limit: 5, empty: 'Nothing from the coaches yet.' }));
+    feedBlock({ get: (q) => get(`feed${q}`), post: (p, b) => post(`feed${p}`, b), del: (p) => api('DELETE', `feed${p}`), moderate: (p, b) => post(p.slice(1), b) }, { compact: true, limit: 5, empty: 'Nothing from the coaches yet.' }));
 }
 
 // A session row (Home, Book "Booked for"): Today/Tomorrow, coach, waitlist place, On now / Checked in. Tap for details.
@@ -1124,7 +1125,7 @@ async function viewFamily(main) {
     h('p', { class: 'small muted' }, h('a', { href: '/terms', target: '_blank' }, 'Terms of service'), ' · ', h('a', { href: '/privacy', target: '_blank' }, 'Privacy policy')));
 
   fill(main, top('Family'), lockNote, back, finish, agreementsPanel, cardPanel, payPanel, waiverPanel, mediaPanel(), h('div', { class: 'dp-label' }, 'Athletes'), athletes, add,
-    parentsPanel(), textsPanel, signInPanel(), devicesPanel(), appPanel(), dataPanel,
+    parentsPanel(), textsPanel, signInPanel(), devicesPanel(), h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'Blocked people'), blockedPeople((p) => get(p.slice(1)), (p) => api('DELETE', p.slice(1)))), appPanel(), dataPanel,
     btn('Sign out', (e) => busy(e.currentTarget, async () => { await beforeSignOut(); await post('logout'); state.me = null; state.session = null; render(); }), 'ghost'));
   if (focus) setTimeout(() => scrollTo(focus === 'card' ? 'fam-card' : focus === 'waiver' ? 'fam-waiver' : focus), 50);
 }

@@ -2365,3 +2365,27 @@ CREATE TABLE IF NOT EXISTS native_devices (
 );
 CREATE INDEX IF NOT EXISTS native_devices_guardian ON native_devices(guardian_id);
 CREATE INDEX IF NOT EXISTS native_devices_client ON native_devices(client_id);
+
+-- Apple 1.2 (apps with things people post): anyone can report a comment or a board message and block the person who
+-- wrote it. A report hides the item at once for everyone but staff and emails the owners; a coach shows it again or leaves it
+-- hidden. Added without a version bump (CREATE TABLE IF NOT EXISTS runs on every start), like lift_analyses.
+CREATE TABLE IF NOT EXISTS content_reports (
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN ('feed_comment','group_message')),
+  item_id TEXT NOT NULL,
+  reporter_client_id TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  reporter_guardian_id TEXT REFERENCES guardians(id) ON DELETE CASCADE,
+  reason TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_content_reports_item ON content_reports(kind, item_id);
+CREATE TABLE IF NOT EXISTS user_blocks (
+  id TEXT PRIMARY KEY,
+  blocker TEXT NOT NULL,                                       -- client:<id> (the app) or guardian:<id> (the family account)
+  blocked TEXT NOT NULL,                                       -- client:<id> or guardian:<id>: whose comments and messages are hidden
+  blocker_client_id TEXT REFERENCES clients(id) ON DELETE CASCADE,
+  blocker_guardian_id TEXT REFERENCES guardians(id) ON DELETE CASCADE,
+  blocked_name TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (blocker, blocked)
+);

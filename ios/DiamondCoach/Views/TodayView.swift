@@ -113,7 +113,7 @@ struct RosterView: View {
         .refreshable { await load() }
         .task { await load() }
         .confirmationDialog("Collect for \(collecting?.name ?? "")", isPresented: Binding(get: { collecting != nil }, set: { if !$0 { collecting = nil } }), titleVisibility: .visible) {
-            Button("Tap to Pay") { if let r = collecting { Task { await collect(r, method: "tap_to_pay") } } }
+            if TapToPay.available { Button("Tap to Pay") { if let r = collecting { Task { await collect(r, method: "tap_to_pay") } } } }
             Button("Card on file") { if let r = collecting { Task { await collect(r, method: "card_on_file") } } }
             Button("Cash") { if let r = collecting { Task { await collect(r, method: "cash") } } }
         }

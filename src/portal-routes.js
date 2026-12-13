@@ -22,6 +22,7 @@ import * as gameweek from './services/gameweek.js';
 import * as vbt from './services/vbt.js';
 import * as timeline from './services/timeline.js';
 import * as feed from './services/feed.js';
+import * as moderation from './services/moderation.js';
 import * as progress from './services/progress.js';
 import * as formchecks from './services/formchecks.js';
 import * as sms from './services/sms.js';
@@ -71,8 +72,8 @@ export const portalRoutes = [
   ['GET', '/portal/api/public/certificates/:token', 'public', 'A course certificate for its shareable page: athlete name, course, lessons and date. Nothing else.', (ctx, r) => engage.publicCertificate(ctx, r.params.token)],
   ['GET', '/portal/api/public/spot/:token', 'public', 'An open-spot offer: the session, how many spots are left, and the family\'s athletes who fit. No sign-in.', (ctx, r) => spots.publicOffer(ctx, r.params.token)],
   ['POST', '/portal/api/public/spot/:token/book', 'public', 'Book from an open-spot offer: athlete_id, optional pay=card_on_file. First to book gets the spot.', (ctx, r) => spots.bookOffer(ctx, r.params.token, r.body)],
-  ['GET', '/portal/api/public/shop', 'public', 'The online store page: programs and courses for sale with prices and what\'s inside. No names.', (ctx) => shop.publicShop(ctx)],
-  ['GET', '/portal/api/public/shop/:id', 'public', 'One program\'s sales page (/shop/:id): the pitch, every week\'s workouts, demo video and cue counts, the coach (name, title, bio, photo), the price and the free trial. Only programs in the store; nothing about buyers.', (ctx, r) => shop.publicProgram(ctx, r.params.id)],
+  ['GET', '/portal/api/public/shop', 'public', 'The online store page: programs and courses for sale with prices and what\'s inside. No names.', (ctx, r) => native.shopFor(ctx, r, shop.publicShop(ctx))],   // inside the iPhone app: nothing digital is listed (Apple 3.1.1)
+  ['GET', '/portal/api/public/shop/:id', 'public', 'One program\'s sales page (/shop/:id): the pitch, every week\'s workouts, demo video and cue counts, the coach (name, title, bio, photo), the price and the free trial. Only programs in the store; nothing about buyers.', (ctx, r) => { if (r.native) native.refuseDigital(r, 'Programs'); return shop.publicProgram(ctx, r.params.id); }],
   ['GET', '/portal/api/public/schedule', 'public', 'The Book now page: classes, clinics and camp days in the next 2 weeks with open spots, and the next evaluation times. No names.', (ctx) => booknow.publicSchedule(ctx)],
   ['GET', '/portal/api/public/report', 'public', 'A progress report from a share link: send the link\'s secret in the X-Report-Link header. The family view without the date of birth. ?from= and ?to= limit the period; ?open=1 counts an open. Wrong, expired and turned-off links all get 410.', (ctx, r) => reports.openReportLink(ctx, r.reportLink, { count: r.query.open === '1', ...reports.reportPeriod(r.query) })],
   ['GET', '/portal/api/public/learn', 'public', 'Coach\'s education for the public page (/learn): published stand-alone lessons under Coach\'s education, newest first. No sign-in.', (ctx) => engage.publicLearn(ctx)],
@@ -222,6 +223,10 @@ export const portalRoutes = [
   ['GET', '/portal/api/feed', 'guardian', 'The team feed for your family: posts to everyone, your athletes\' teams and their programs, pinned first; with the bumps and comments. ?before=, ?limit=.', (ctx, r) => feed.listForFamily(ctx, r.guardian, r.query)],
   ['POST', '/portal/api/feed/:id/react', 'guardian', 'Fist bump a post (toggles; on: true|false to set).', (ctx, r) => feed.react(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id, name: r.guardian.name }, r.body.on)],
   ['POST', '/portal/api/feed/:id/comments', 'guardian', 'Comment on a post: body (up to 1,000 characters).', (ctx, r) => feed.comment(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id, name: r.guardian.name }, r.body), 201],
+  ['POST', '/portal/api/reports', 'guardian', 'Report a comment on the team feed or a message on a group board: kind (feed_comment | group_message), id, reason (optional). It is hidden at once and the owners are told.', (ctx, r) => moderation.report(ctx, r.body, { guardian: r.guardian })],
+  ['POST', '/portal/api/blocks', 'guardian', 'Block the person who wrote a comment or board message: kind, id.', (ctx, r) => moderation.block(ctx, r.body, { guardian: r.guardian }), 201],
+  ['GET', '/portal/api/blocks', 'guardian', 'The people you blocked.', (ctx, r) => moderation.listBlocks(ctx, { guardian: r.guardian })],
+  ['DELETE', '/portal/api/blocks/:id', 'guardian', 'Unblock someone.', (ctx, r) => moderation.unblock(ctx, r.params.id, { guardian: r.guardian })],
   ['DELETE', '/portal/api/feed/comments/:id', 'guardian', 'Take back your own comment.', (ctx, r) => feed.removeComment(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id })],
   ['GET', '/portal/api/athletes/:id/timeline', 'guardian', 'Your athlete\'s timeline: everything they did, newest first (workouts, results once the testing day is shared, maxes, sprint reps, form checks, check-ins, sessions, badges, reading, steps up, purchases). ?kind=, ?before=, ?limit=.', (ctx, r) => timeline.timelineFor(ctx, athleteOf(ctx, r, r.params.id).id, { kind: r.query.kind || null, before: r.query.before || null, limit: r.query.limit, view: 'family' })],
   ['GET', '/portal/api/athletes/:id/maxes', 'guardian', 'Your athlete\'s maxes for the lifts their program loads from: on file, estimated from their sets, history and trend, and strength by exercise.', (ctx, r) => maxes.maxesFor(ctx, athleteOf(ctx, r, r.params.id).id, { parentView: true })],

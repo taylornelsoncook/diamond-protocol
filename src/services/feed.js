@@ -1,6 +1,7 @@
 import { newId, v, notFound, conflict, badRequest } from '../util.js';
 import { emit } from './events.js';
 import { notify } from './push.js';
+import { blockedSet, authorKey } from './moderation.js';
 
 // The team feed (the builder redesign, step 6, from the owner's TeamBuildr screenshot): coaches post to everyone, a
 // team or a program; a post can be pinned for a period (first in the feed, and on the weight-room screen while it
@@ -88,7 +89,9 @@ const whoKey = (viewer) => (viewer?.client_id ? `client:${viewer.client_id}` : v
 function shape(ctx, p, { staff = false, viewer = null, withComments = true } = {}) {
   const now = ctx.now();
   const key = whoKey(viewer);
+  const blocked = staff ? null : blockedSet(ctx, key);
   const comments = withComments ? ctx.db.all(`SELECT id, by_kind, client_id, guardian_id, user_id, author_name, body, created_at, hidden_at, hidden_by FROM feed_comments WHERE post_id = ? ${staff ? '' : 'AND hidden_at IS NULL'} ORDER BY created_at`, p.id)
+    .filter((c) => !blocked?.has(authorKey(c)))
     .map((c) => ({ id: c.id, by_kind: c.by_kind, author_name: c.author_name, body: c.body, created_at: c.created_at, hidden: !!c.hidden_at, hidden_by: c.hidden_by ?? null,
       mine: !!(viewer && ((viewer.client_id && c.client_id === viewer.client_id) || (viewer.guardian_id && c.guardian_id === viewer.guardian_id) || (viewer.user_id && c.user_id === viewer.user_id))) })) : [];
   return { id: p.id, audience: p.audience, contract_id: p.contract_id, program_id: p.program_id,
@@ -131,7 +134,7 @@ function visibleTo(ctx, id, clientIds) {
   const { where, args } = scopeFor(ctx, clientIds);
   return !!ctx.db.get(`SELECT p.id FROM feed_posts p WHERE p.id = ? AND ${where}`, id, ...args);
 }
-const reach = (ctx, id, viewer) => {
+export const reach = (ctx, id, viewer) => {
   if (!ctx.db.get('SELECT id FROM feed_posts WHERE id = ?', id)) throw notFound('Post');
   if (viewer.user_id) return;
   const ids = viewer.client_id ? [viewer.client_id] : familyClients(ctx, viewer.family_id);

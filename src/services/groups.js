@@ -4,6 +4,7 @@ import { notify as pushNotify } from './push.js';
 import { sendEmail } from './mail.js';
 import { getSetting } from './families.js';
 import { emit } from './events.js';
+import { blockedSet } from './moderation.js';
 
 // Groups (version 87; owner's ask: "under the Teams tab I want to create a group ... rename the group, for example
 // Kings 2031 ... put athletes into that group where they have access to go to it and it shows how many times they
@@ -114,7 +115,7 @@ export function removeMember(ctx, id, clientId) {
   ctx.db.run('UPDATE groups SET updated_at = ? WHERE id = ?', ctx.now(), id);
   return { ok: true, group: shape(ctx, row(ctx, id)) };
 }
-const isMember = (ctx, id, clientId) => !!ctx.db.get('SELECT 1 FROM group_members WHERE group_id = ? AND client_id = ?', id, clientId);
+export const isMember = (ctx, id, clientId) => !!ctx.db.get('SELECT 1 FROM group_members WHERE group_id = ? AND client_id = ?', id, clientId);
 
 // ---------- What each athlete sees about themselves ----------
 // Times attended: classes and sessions marked attended, team sessions, door or tablet check-ins, and open gym (the same
@@ -163,7 +164,8 @@ export function listMessages(ctx, id, { before = null, limit = 30, staff = false
   const n = Math.min(Math.max(Number(limit) || 30, 1), 100);
   const rows = ctx.db.all(`SELECT * FROM group_messages WHERE group_id = ? ${staff ? '' : 'AND hidden_at IS NULL'} ${before ? 'AND created_at < ?' : ''} ORDER BY created_at DESC LIMIT ?`, id, ...(before ? [before] : []), n + 1);
   const page = rows.slice(0, n);
-  return { data: page.map((m) => messageShape(m, { staff, me: client?.id ?? null })), next: rows.length > n ? page[page.length - 1].created_at : null };
+  const blocked = client && !staff ? blockedSet(ctx, `client:${client.id}`) : null;
+  return { data: page.filter((m) => !(blocked && m.author_kind !== 'staff' && blocked.has(`client:${m.client_id}`))).map((m) => messageShape(m, { staff, me: client?.id ?? null })), next: rows.length > n ? page[page.length - 1].created_at : null };
 }
 // author: { kind: 'staff', user } | { kind: 'athlete', client } | { kind: 'parent', client, guardian }.
 // A coach's message taps every member's phone (nothing personal in the push); an athlete's or parent's emails the

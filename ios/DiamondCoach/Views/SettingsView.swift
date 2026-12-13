@@ -15,9 +15,11 @@ struct SettingsView: View {
                 }
                 Section("Payments") {
                     LabeledContent("Mode", value: session.payments.map { $0.provider == "stripe" ? ($0.live ? "Live" : "Stripe test") : "Built-in test" } ?? "—")
-                    LabeledContent("Tap to Pay", value: tap.status)
-                    Toggle("Use simulated reader", isOn: $tap.simulated)
-                    Text("Turn this on to test with Stripe test keys or in the Simulator. Turn it off to take real taps.").font(.caption).foregroundStyle(Theme.muted)
+                    if TapToPay.available {
+                        LabeledContent("Tap to Pay", value: tap.status)
+                        Toggle("Use simulated reader", isOn: $tap.simulated)
+                        Text("Turn this on to test with Stripe test keys or in the Simulator. Turn it off to take real taps.").font(.caption).foregroundStyle(Theme.muted)
+                    }
                 }
                 Section { Button("Sign out", role: .destructive) { session.signOut() } }
             }

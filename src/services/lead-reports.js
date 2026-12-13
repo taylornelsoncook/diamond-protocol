@@ -1,6 +1,5 @@
-import { newId, badRequest, HttpError, isDate, zonedToUtc, addDaysToDate } from '../util.js';
+import { newId, badRequest, HttpError, isDate, zonedToUtc, addDaysToDate, normalizePhone } from '../util.js';
 import { getSetting } from './families.js';
-import { normalizePhone } from './sms.js';
 import { emit } from './events.js';
 import { csvCell } from './security.js';
 import { readUpload } from './uploads.js';
@@ -68,11 +67,11 @@ export function exportLeads(ctx, q = {}) {
   if (q.status) { if (!STAGES.includes(q.status)) throw badRequest(`status must be one of: ${STAGES.join(', ')}.`); where.push('l.status = ?'); args.push(q.status); }
   const rows = ctx.db.all(`SELECT l.*, u.name AS coach_name FROM leads l LEFT JOIN users u ON u.id = l.coach_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY l.created_at DESC LIMIT 20000`, ...args);
   const today = todayDate(ctx);
-  const head = ['Parent name', 'Email', 'Phone', 'Athlete name', 'Athlete age', 'Sport', 'How they found you', 'Stage', 'Days in stage', 'Stale', 'Why lost', 'Coach', 'OK to text', 'Asked on', 'Last contacted', 'Notes', 'Message'];
+  const head = ['Parent name', 'Email', 'Phone', 'Athlete name', 'Athlete age', 'Sport', 'How they found you', 'Stage', 'Days in stage', 'Stale', 'Why lost', 'Coach', 'Asked on', 'Last contacted', 'Notes', 'Message'];
   const lines = [head.map(csvCell).join(',')].concat(rows.map((r) => {
     const l = shapeLead(ctx, r, today);
     return [l.parent_name, l.email, pretty(l.phone), l.athlete_name, l.athlete_age, l.sport, l.source_label, l.stage_label, l.days_in_stage, l.stale ? 'Yes' : '', l.lost_reason_label ? `${l.lost_reason_label}${l.lost_note ? `: ${l.lost_note}` : ''}` : '',
-      l.coach_name, l.texts_ok ? 'Yes' : '', dayOf(ctx, l.created_at), l.last_contacted_at ? dayOf(ctx, l.last_contacted_at) : '', l.notes, l.message].map(csvCell).join(',');
+      l.coach_name, dayOf(ctx, l.created_at), l.last_contacted_at ? dayOf(ctx, l.last_contacted_at) : '', l.notes, l.message].map(csvCell).join(',');
   }));
   return { filename: `leads-${today}.csv`, type: 'text/csv; charset=utf-8', body: `﻿${lines.join('\r\n')}\r\n`, count: rows.length };
 }

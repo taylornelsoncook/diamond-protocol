@@ -1,7 +1,7 @@
 import { newId, token, v, notFound, badRequest, conflict, addDays, withLock } from '../util.js';
 import { getSetting, payerFor } from './families.js';
 import { sendEmail } from './mail.js';
-import { sendText, familyPhones } from './sms.js';
+import { notifyAthletes } from './notices.js';
 import { emit } from './events.js';
 import { markInvoicePaid } from './billing.js';
 import { removeDebitFee, recordOnlineSale } from './commerce.js';
@@ -119,22 +119,21 @@ export function listPayLinks(ctx, { status, clientId, limit = 100 } = {}) {
   const rows = ctx.db.all(`SELECT p.*, c.name AS client_name, c.family_id FROM pay_links p LEFT JOIN clients c ON c.id = p.client_id ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY p.created_at DESC LIMIT ?`, ...args, limit);
   return { data: rows.map((l) => present(ctx, refresh(ctx, l))).filter((l) => !status || l.status === status) };
 }
-// Email every parent (or the adult client) and text parents who turned texts on.
+// Email every parent (or the adult client), and put the link in the athlete's app notifications (a push where allowed).
 export async function sendPayLink(ctx, id) {
   const l = getPayLink(ctx, id);
   if (l.status !== 'open') throw conflict(`This link is ${l.status === 'expired' ? 'expired. Make a new one' : l.status}.`);
   if (!l.client_id) throw conflict('This link has no client to send it to.');
   const payer = payerFor(ctx, l.client_id);
   const emails = l.family_id ? ctx.db.all('SELECT email FROM guardians WHERE family_id = ? AND email IS NOT NULL', l.family_id).map((g) => g.email) : [payer.email].filter(Boolean);
-  const phones = l.family_id ? familyPhones(ctx, l.family_id) : [];
-  if (!emails.length && !phones.length) throw conflict('There\'s no email or texting number for this family. Copy the link and send it yourself.');
+  if (!emails.length) throw conflict('There\'s no email for this family. Copy the link and send it yourself.');
   const total = totalOf(l), shown = feeShown(ctx, l), feeNote = shown.cents ? ` (includes a ${money(shown.cents)} ${feeSettings(ctx).label.toLowerCase()})` : '';
   for (const to of emails) await sendEmail(ctx, { to, subject: `Pay ${money(total)} to ${biz(ctx)}`,
     text: `Hi ${first(payer.name)},\n\nHere's a secure link to pay ${money(total)} for ${l.description}${feeNote}:\n\n${l.url}\n\nNo sign-in needed. The link works for ${DAYS_OPEN} days.\n\n${biz(ctx)}` });
-  for (const to of phones) await sendText(ctx, { to, kind: 'pay_link', familyId: l.family_id, body: `${biz(ctx)}: Pay ${money(total)} for ${l.description}: ${l.url}` }).catch((e) => console.error('text', e.message));
-  const sentTo = [...emails, ...phones].join(', ');
+  const notices = l.family_id ? notifyAthletes(ctx, l.family_id, [l.client_id], { kind: 'pay_link', title: `${biz(ctx)}: a payment link`, body: 'A payment link is in your email.' }) : [];
+  const sentTo = emails.join(', ');
   ctx.db.run('UPDATE pay_links SET sent_to = ?, sent_at = ? WHERE id = ?', sentTo.slice(0, 500), ctx.now(), id);
-  return { ...getPayLink(ctx, id), emailed: emails.length, texted: phones.length };
+  return { ...getPayLink(ctx, id), emailed: emails.length, notified: notices.length };
 }
 export function cancelPayLink(ctx, id) {
   const l = getPayLink(ctx, id);

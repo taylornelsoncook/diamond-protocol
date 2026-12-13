@@ -143,3 +143,15 @@ export function safeEqual(a, b) {
 export function slugify(text) {
   return String(text ?? '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 80).replace(/-+$/, '');
 }
+
+// US numbers in any common format become +15125550100. Numbers with a + and country code are kept. (Phones are
+// contact details only: the platform sends no text messages, owner decision December 13 2026.)
+export function normalizePhone(raw) {
+  const s = String(raw ?? '').trim();
+  if (!s) return null;
+  const digits = s.replace(/\D/g, '');
+  if (s.startsWith('+')) return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;
+  if (digits.length === 10) return `+1${digits}`;
+  if (digits.length === 11 && digits.startsWith('1')) return `+${digits}`;
+  return null;
+}

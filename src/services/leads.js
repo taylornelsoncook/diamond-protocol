@@ -1,7 +1,6 @@
-import { newId, token, v, notFound, badRequest, conflict, HttpError, localDate, withLock } from '../util.js';
+import { newId, token, v, notFound, badRequest, conflict, HttpError, localDate, withLock, normalizePhone } from '../util.js';
 import { getSetting, createFamilyWithGuardian } from './families.js';
 import { sendEmail } from './mail.js';
-import { sendText, normalizePhone, numberStopped } from './sms.js';
 import { emit } from './events.js';
 import * as captcha from './captcha.js';
 import { createClient, getClient } from './clients.js';
@@ -19,7 +18,7 @@ export const US_MOBILE = /^\+1\d{10}$/;
 // The CRM (version 45) adds: every stage change kept in lead_stage_history (days in stage, stale after 7 days without
 // anyone working the lead), a trial stage, a required reason for lost leads, duplicate checks by email and phone,
 // converting a lead to a client through the same new-client code as the Clients screen, and (contact.js, tasks.js,
-// lead-reports.js) the timeline, one-to-one emails and texts, follow-up tasks, import, export and reports.
+// lead-reports.js) the timeline, one-to-one emails, follow-up tasks, import, export and reports.
 
 export const STAGES = ['new', 'contacted', 'signed_up', 'evaluation', 'trial', 'member', 'lost'];
 export const OPEN_STAGES = ['new', 'contacted', 'signed_up', 'evaluation', 'trial'];
@@ -76,30 +75,20 @@ export function emailFooter(ctx, tok) {
   return `\n\n--\n${biz(ctx)}${address ? `\n${address}` : ''}\nDon't want these emails? Stop them: ${base(ctx)}/u/${tok}`;
 }
 export const emailOptedOut = (ctx, email) => (email ? ctx.db.get('SELECT created_at FROM email_optouts WHERE email = ?', email) ?? null : null);
-// Why a lead can't be texted right now (null when it can): texts only go to a US mobile number the family said is OK to
-// text and that hasn't texted STOP since.
-export function textBlock(ctx, lead) {
-  const phone = normalizePhone(lead.phone);
-  if (!phone) return 'There\'s no mobile number for them.';
-  if (!US_MOBILE.test(phone)) return 'Texts only go to US numbers.';
-  if (numberStopped(ctx, phone)) return 'They texted STOP. Texts start again only if they text START.';
-  if (!lead.texts_ok) return 'They haven\'t said texts are OK. Ask them first, then turn on "OK to text".';
-  return null;
-}
 export function emailBlock(ctx, email) {
   if (!email) return 'There\'s no email for them.';
   const out = emailOptedOut(ctx, email);
-  if (out) return `${email} asked us to stop emailing them (${dayOf(ctx, out.created_at)}). Call or text instead.`;
+  if (out) return `${email} asked us to stop emailing them (${dayOf(ctx, out.created_at)}). Call them instead.`;
   return null;
 }
 
-function createLead(ctx, data, { source, textsOk = false, textsOkSource = null, createdBy = null, followUp = true, status = 'new', familyId = null, clientId = null, user = null }) {
+function createLead(ctx, data, { source, createdBy = null, followUp = true, status = 'new', familyId = null, clientId = null, user = null }) {
   const id = newId('lead'), now = ctx.now();
   ctx.db.tx(() => {
-    ctx.db.run(`INSERT INTO leads (id, parent_name, email, phone, athlete_name, athlete_age, sport, message, source, status, texts_ok, texts_ok_source, texts_ok_at, follow_up_step, next_follow_up_at,
+    ctx.db.run(`INSERT INTO leads (id, parent_name, email, phone, athlete_name, athlete_age, sport, message, source, status, follow_up_step, next_follow_up_at,
         created_by, family_id, client_id, stage_changed_at, last_activity_at, notes, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      id, data.parent_name, data.email, data.phone, data.athlete_name, data.athlete_age, data.sport, data.message, source, status, textsOk ? 1 : 0, textsOk ? textsOkSource : null, textsOk ? now : null,
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      id, data.parent_name, data.email, data.phone, data.athlete_name, data.athlete_age, data.sport, data.message, source, status,
       followUp && data.email && getSetting(ctx, 'lead_follow_up') === 'on' ? now : null, createdBy, familyId, clientId, now, now, data.notes ?? null, now, now);
     ctx.db.run('INSERT INTO lead_stage_history (id, lead_id, from_stage, to_stage, auto, reason, by_id, by_name, at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?)',
       newId('lsh'), id, status, user ? 0 : 1, { inquiry: 'Asked on the website form', signup_unfinished: 'Started signing up', import: 'Imported', client: 'Put back in the pipeline', qr: 'Scanned the QR code', website: 'Came through the website link', social: 'Came through a social post', email: 'Came through an email link', text: 'Came through a text link', flyer: 'Came through a flyer', ad: 'Came through an ad' }[source] ?? 'Added', user?.id ?? null, user?.name ?? createdBy, now);
@@ -151,8 +140,6 @@ export async function submitInquiry(ctx, body, ip = null) {
   if (body.website) return out;                                     // hidden field only bots fill in
   await captcha.check(ctx, body.captcha_token, ip);                 // the "are you a person" check, when the owner set it up
   const data = leadInput(body);
-  // Texts only go to US numbers that haven't texted STOP: a public form must not be usable to text strangers abroad.
-  const textsOk = body.texts_ok === true && US_MOBILE.test(data.phone ?? '') && !numberStopped(ctx, data.phone);
   const existing = openLeadFor(ctx, data.email);
   if (existing) {                                                    // asked twice: keep one lead, add the new note
     // Anyone can type someone else's email, so a repeat inquiry never changes the phone number or text setting.
@@ -165,7 +152,7 @@ export async function submitInquiry(ctx, body, ip = null) {
     await sendEmail(ctx, { to: data.email, subject: `Your ${biz(ctx)} account`, text: `Thanks for reaching out! You already have a family account. Sign in to book: ${base(ctx)}/client\n\n${biz(ctx)}` });
     return out;
   }
-  const id = createLead(ctx, data, { source: channelOf(body.from) ?? 'inquiry', textsOk, textsOkSource: textsOk ? 'Ticked "text me" on the website form' : null });
+  const id = createLead(ctx, data, { source: channelOf(body.from) ?? 'inquiry' });
   for (const o of ctx.db.all(`SELECT email FROM users WHERE role = 'owner' AND active = 1`)) {
     sendEmail(ctx, { to: o.email, subject: `New inquiry: ${data.parent_name}${data.athlete_name ? ` for ${data.athlete_name}` : ''}`,
       text: `${data.parent_name} asked about training.\n\n${[data.athlete_name && `Athlete: ${data.athlete_name}${data.athlete_age ? `, ${data.athlete_age}` : ''}`, data.sport && `Sport: ${data.sport}`, `Email: ${data.email}`, data.phone && `Phone: ${data.phone}`].filter(Boolean).join('\n')}${data.message ? `\n\n"${data.message}"` : ''}\n\nThey've been sent a thank-you with the sign-up link. See the lead: ${base(ctx)}/#/leads/${id}` }).catch(() => {});
@@ -267,17 +254,14 @@ function followUpMessage(ctx, lead, step) {
     text: unfinished
       ? `Hi ${first(lead.parent_name)},\n\nIt looks like you started signing up but didn't finish. It only takes a minute: ${base(ctx)}/join\n\nQuestions first? Just reply to this email.\n\n${biz(ctx)}`
       : `Hi ${first(lead.parent_name)},\n\nThanks for asking about training for ${who}. ${join}\n\nQuestions? Just reply to this email.\n\n${biz(ctx)}`,
-    sms: `Thanks for reaching out about training for ${who}! Next step is a free evaluation: ${base(ctx)}/join. Reply STOP to stop.`
   };
   if (step === 1) return {
     subject: `Still thinking about training for ${who}?`,
     text: `Hi ${first(lead.parent_name)},\n\nJust checking in. ${unfinished ? `Your sign-up is one step from done: ${base(ctx)}/join` : join}\n\nIf now isn't the right time, no problem. Reply and let us know what would help.\n\n${biz(ctx)}`,
-    sms: `Hi ${first(lead.parent_name)}, still interested in training for ${who}? Book a free evaluation: ${base(ctx)}/join`
   };
   return {
     subject: `One last note from ${biz(ctx)}`,
     text: `Hi ${first(lead.parent_name)},\n\nThis is our last follow-up so we don't fill your inbox. Whenever you're ready, you can sign up at ${base(ctx)}/join or just reply to this email.\n\n${biz(ctx)}`,
-    sms: null
   };
 }
 
@@ -296,8 +280,6 @@ export async function runFollowUps(ctx, { asOf = ctx.now(), only = null } = {}) 
     const act = logActivity(ctx, { leadId: lead.id, kind: 'email', subject: m.subject, body: m.text, sentTo: lead.email, withToken: true, byName: 'Automatic follow-up' });
     const mail = await sendEmail(ctx, { to: lead.email, subject: m.subject, text: m.text + emailFooter(ctx, act.token) });
     ctx.db.run('UPDATE lead_activity SET outcome = ? WHERE id = ?', mail?.status ?? null, act.id);
-    const phone = lead.texts_ok && US_MOBILE.test(normalizePhone(lead.phone) ?? '') && !numberStopped(ctx, normalizePhone(lead.phone)) ? normalizePhone(lead.phone) : null;
-    if (phone && m.sms) await sendText(ctx, { to: phone, kind: 'lead', body: `${biz(ctx)}: ${m.sms}` }).catch((e) => console.error('text', e.message));
     const nextStep = step + 1;
     const next = nextStep < FOLLOW_UP_DAYS.length ? new Date(Date.parse(lead.created_at) + FOLLOW_UP_DAYS[nextStep] * 86400000).toISOString() : null;
     if (lead.status === 'new') moveStage(ctx, lead, 'contacted', { auto: true, reason: 'Sent the automatic thank-you' });
@@ -314,10 +296,12 @@ export async function runFollowUps(ctx, { asOf = ctx.now(), only = null } = {}) 
 export function leadScope(user, alias = 'l') { return isCoach(user) ? { sql: `${alias}.coach_id = ?`, args: [user.id] } : { sql: '1 = 1', args: [] }; }
 // Days in the stage and stale (an open lead nobody has worked for 7 days), in business days.
 export function shapeLead(ctx, l, today = dayOf(ctx, ctx.now())) {
+  const { texts_ok: _t, texts_ok_source: _ts, texts_ok_at: _ta, ...rest } = l;   // texting was removed; the old columns stay as data only
+  l = rest;
   const lastTouch = [l.stage_changed_at, l.last_activity_at, l.created_at].filter(Boolean).sort().at(-1);
   const idle = lastTouch ? daysBetween(dayOf(ctx, lastTouch), today) : 0;
   return {
-    ...l, texts_ok: !!l.texts_ok, follow_up: l.next_follow_up_at ? 'on' : 'done',
+    ...l, follow_up: l.next_follow_up_at ? 'on' : 'done',
     stage_label: STAGE_LABELS[l.status], source_label: SOURCE_LABELS[l.source] ?? l.source,
     days_in_stage: l.stage_changed_at ? daysBetween(dayOf(ctx, l.stage_changed_at), today) : 0,
     idle_days: idle, stale: OPEN_STAGES.includes(l.status) && idle >= STALE_DAYS,
@@ -377,7 +361,7 @@ export function getLead(ctx, id, { user, sync = false, details = false } = {}) {
     ...l,
     client: client ? { id: client.id, name: client.name, athlete_id: client.athlete_id, archived: !!client.archived_at } : null,
     email_opted_out: !!optOut, email_opted_out_at: optOut?.created_at ?? null,
-    email_block: emailBlock(ctx, l.email), text_block: textBlock(ctx, l), texts_stopped: !!(normalizePhone(l.phone) && numberStopped(ctx, normalizePhone(l.phone))),
+    email_block: emailBlock(ctx, l.email),
     history: ctx.db.all('SELECT from_stage, to_stage, auto, reason, by_name, at FROM lead_stage_history WHERE lead_id = ? ORDER BY at, rowid', l.id)
       .map((h) => ({ ...h, auto: !!h.auto, from_label: STAGE_LABELS[h.from_stage] ?? null, to_label: STAGE_LABELS[h.to_stage] ?? h.to_stage })),
     duplicates: (() => {                       // its own family and client (once converted) aren't duplicates
@@ -414,15 +398,8 @@ export async function addLead(ctx, body, actor) {
     if (dups.count) throw Object.assign(new HttpError(409, 'possible_duplicate', duplicateMessage(dups)), { details: { duplicates: dups } });
   }
   const user = actor?.role ? actor : null;
-  let textsOk = false, textsSource = null;
-  if (body.texts_ok === true) {
-    if (!data.phone || !US_MOBILE.test(data.phone)) throw badRequest('Texts only go to a US mobile number. Add one, or leave "OK to text" off.');
-    if (numberStopped(ctx, data.phone)) throw conflict('That number texted STOP to us. Texts start again only if they text START.');
-    textsOk = true;
-    textsSource = v.str(body.texts_ok_source, 'texts_ok_source', { max: 120, optional: true }) ?? (user ? `Told ${user.name}` : `Added through the API (${actor?.label ?? 'key'})`);
-  }
   const notes = v.str(body.notes, 'notes', { max: 4000, optional: true });
-  const id = createLead(ctx, { ...data, notes }, { source: v.oneOf(body.source ?? 'manual', 'source', STAFF_SOURCES), textsOk, textsOkSource: textsSource,
+  const id = createLead(ctx, { ...data, notes }, { source: v.oneOf(body.source ?? 'manual', 'source', STAFF_SOURCES),
     createdBy: actor?.name ?? actor?.label ?? null, followUp: body.follow_up !== false, user });
   if (body.follow_up !== false) await runFollowUps(ctx, { only: id });
   return getLead(ctx, id);
@@ -441,7 +418,7 @@ export async function updateLead(ctx, id, body, { user } = {}) {
       }
     }
   }
-  // Details: fixing a name, adding an email or phone. A new phone number turns "OK to text" off (the OK was for the old one).
+  // Details: fixing a name, adding an email or phone.
   const details = leadInput(body, { needContact: false, partial: true });
   if (Object.keys(details).length) {
     const next = { ...l, ...details };
@@ -450,21 +427,9 @@ export async function updateLead(ctx, id, body, { user } = {}) {
       // A coach can't tell other leads exist, so they aren't told whose it is.
       throw conflict(isCoach(user) ? `${details.email} can't be used for this lead. Check it, or ask the owner.` : `There's already an open lead for ${details.email}.`);
     }
-    const phoneChanged = details.phone !== undefined && (details.phone ?? null) !== (l.phone ?? null);
     const keys = Object.keys(details);
-    ctx.db.run(`UPDATE leads SET ${keys.map((k) => `${k} = ?`).join(', ')}${phoneChanged ? ', texts_ok = 0, texts_ok_source = NULL, texts_ok_at = NULL' : ''}, last_activity_at = ?, updated_at = ? WHERE id = ?`,
+    ctx.db.run(`UPDATE leads SET ${keys.map((k) => `${k} = ?`).join(', ')}, last_activity_at = ?, updated_at = ? WHERE id = ?`,
       ...keys.map((k) => details[k]), ctx.now(), ctx.now(), id);
-  }
-  if (body.texts_ok !== undefined) {
-    const cur = leadRow(ctx, id, user);
-    if (body.texts_ok === true) {
-      const phone = normalizePhone(cur.phone);
-      if (!phone || !US_MOBILE.test(phone)) throw badRequest('Texts only go to a US mobile number. Add one first.');
-      if (numberStopped(ctx, phone)) throw conflict('They texted STOP. Texts start again only if they text START from that phone.');
-      if (!cur.texts_ok) ctx.db.run('UPDATE leads SET texts_ok = 1, texts_ok_source = ?, texts_ok_at = ?, last_activity_at = ?, updated_at = ? WHERE id = ?',
-        v.str(body.texts_ok_source, 'how they said texts are OK (texts_ok_source)', { max: 120, optional: !user }) ?? 'Through the API', ctx.now(), ctx.now(), ctx.now(), id);
-    } else if (body.texts_ok === false) ctx.db.run('UPDATE leads SET texts_ok = 0, texts_ok_source = NULL, texts_ok_at = NULL, updated_at = ? WHERE id = ?', ctx.now(), id);
-    else throw badRequest('texts_ok must be true or false.');
   }
   // "Don't email": the address joins the opt-out list, which covers every lead and parent with it. Only the family can
   // undo that (there's no way for staff to take someone off it).

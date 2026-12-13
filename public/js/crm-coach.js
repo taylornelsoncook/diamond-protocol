@@ -84,7 +84,6 @@ function addLeadDialog(done) {
     athlete_name: input({ maxlength: '120' }), athlete_age: input({ type: 'number', inputmode: 'numeric', min: '3', max: '99' }), sport: input({ maxlength: '60' }), message: textarea('', { maxlength: '2000' }) };
   const source = select(STAFF_SOURCES, { value: 'phone' });
   const followUp = h('input', { type: 'checkbox', checked: true });
-  const textsOk = h('input', { type: 'checkbox' });
   const warn = h('div', { class: 'small', role: 'status', 'aria-live': 'polite' });
   let t, anyway = false;
   const check = () => { clearTimeout(t); anyway = false; t = setTimeout(async () => {
@@ -98,11 +97,10 @@ function addLeadDialog(done) {
     h('div', { class: 'form-grid' }, field('Email', f.email), field('Phone', f.phone)), warn,
     h('div', { class: 'form-grid' }, field('Athlete name', f.athlete_name), field('Athlete age', f.athlete_age)),
     field('Sport', f.sport), field('What they\'re looking for', f.message),
-    h('label', { class: 'row small', style: 'gap:8px;min-height:44px' }, textsOk, h('span', null, 'They said texts are OK (US mobile)')),
     h('label', { class: 'row small', style: 'gap:8px;min-height:44px' }, followUp, h('span', null, 'Send the automatic follow-up emails'))),
   [{ label: 'Add lead', variant: 'primary', onClick: async (d, err) => {
     const body = { ...Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value.trim() || undefined])), athlete_age: f.athlete_age.value ? Number(f.athlete_age.value) : undefined,
-      source: source.value, follow_up: followUp.checked, texts_ok: textsOk.checked, texts_ok_source: textsOk.checked ? `Told ${me().name}` : undefined, check_duplicates: !anyway };
+      source: source.value, follow_up: followUp.checked, check_duplicates: !anyway };
     try {
       const l = await post('/v1/leads', body);
       toast('Lead added.'); done(l);
@@ -211,7 +209,7 @@ function shareLinkPanel() {
   const downloadQr = () => { const blob = new Blob([qr.innerHTML], { type: 'image/svg+xml' }); const a = h('a', { href: URL.createObjectURL(blob), download: `sign-up-qr-${shareUi.channel}.svg` }); document.body.append(a); a.click(); a.remove(); };
   const body = h('div', { class: 'row wrap', style: 'gap:16px;align-items:flex-start' },
     h('div', { class: 'stack-tight grow', style: 'min-width:260px' },
-      h('p', { class: 'small muted', style: 'margin:0' }, 'One link for everything that brings people in: put it behind a QR code, on the website, in social posts, emails and texts. Pick where it goes so each lead says how they found you; everyone who fills it in lands here and moves to Member on their first purchase.'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'One link for everything that brings people in: put it behind a QR code, on the website, in social posts, emails and texts you send yourself. Pick where it goes so each lead says how they found you; everyone who fills it in lands here and moves to Member on their first purchase.'),
       chips,
       h('div', { class: 'row', style: 'gap:8px' }, link, btn('Copy', () => copyText(link.value, 'Link copied.'), 'secondary')),
       h('p', { class: 'small muted', style: 'margin:0' }, 'The plain link ', h('code', null, `${location.origin}/start`), ' works too (it shows as "Website form").')),
@@ -239,7 +237,7 @@ export async function viewLead(main, id) {
     h('details', null, h('summary', { class: 'small', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, `Stage history (${l.history.length})`),
       h('ol', { class: 'small', style: 'margin:0;padding-left:20px' }, l.history.map((x) => h('li', null, `${x.to_label} · ${when(x.at)}${x.auto ? ' · on its own' : x.by_name ? ` · ${x.by_name}` : ''}${x.reason ? ` · ${x.reason}` : ''}`)))));
 
-  // Contact: call, email, text, log a call, note; contact preferences.
+  // Contact: call, email, log a call, note; contact preferences.
   const blocked = (why) => (why ? h('p', { class: 'small muted', style: 'margin:0' }, why) : null);
   const tplOf = (ch) => templates.data.filter((t) => t.channel === ch);
   const contactPanel = panel('Contact', { subtitle: [l.email, phoneText(l.phone)].filter(Boolean).join(' · ') || 'No email or phone yet. Add one under Details.' },
@@ -247,9 +245,8 @@ export async function viewLead(main, id) {
       l.phone ? h('a', { class: 'dp-btn dp-btn--secondary', href: `tel:${l.phone}` }, 'Call') : null,
       btn('Log a call', () => logDialog({ path: `/v1/leads/${id}/activity`, call: true, name: l.parent_name, done: again }), 'secondary'),
       btn('Add a note', () => logDialog({ path: `/v1/leads/${id}/activity`, call: false, name: l.parent_name, done: again }), 'secondary'),
-      btn('Email', () => emailDialog({ path: `/v1/leads/${id}/email`, to: l.email, templates: tplOf('email'), vars: { parent: l.parent_name, athlete: l.athlete_name }, done: again }), 'secondary', { disabled: !!l.email_block }),
-      btn('Text', () => textDialog({ path: `/v1/leads/${id}/text`, to: phoneText(l.phone), templates: tplOf('text'), vars: { parent: l.parent_name, athlete: l.athlete_name }, done: again }), 'secondary', { disabled: !!l.text_block })),
-    blocked(l.email ? l.email_block : null), blocked(l.phone || l.texts_ok ? l.text_block : null),
+      btn('Email', () => emailDialog({ path: `/v1/leads/${id}/email`, to: l.email, templates: tplOf('email'), vars: { parent: l.parent_name, athlete: l.athlete_name }, done: again }), 'secondary', { disabled: !!l.email_block })),
+    blocked(l.email ? l.email_block : null),
     prefsBlock(l, again));
 
   // Tasks
@@ -264,7 +261,7 @@ export async function viewLead(main, id) {
   const detailsPanel = panel('Details', { subtitle: `${l.source_label}${l.created_by ? ` · added by ${l.created_by}` : ''} · ${date(l.created_at)}` },
     l.message ? h('p', { class: 'small muted', style: 'white-space:pre-wrap;margin:0' }, `"${l.message}"`) : null,
     h('div', { class: 'form-grid' }, field('Parent name', d.parent_name), field('Sport', d.sport)),
-    h('div', { class: 'form-grid' }, field('Email', d.email), field('Phone', d.phone, 'A new number turns "OK to text" off.')),
+    h('div', { class: 'form-grid' }, field('Email', d.email), field('Phone', d.phone)),
     h('div', { class: 'form-grid' }, field('Athlete name', d.athlete_name), field('Athlete age', d.athlete_age)),
     field('Notes', d.notes),
     h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Save details', (e) => busy(e.currentTarget, async () => {
@@ -291,18 +288,9 @@ export async function viewLead(main, id) {
 }
 function prefsBlock(l, done) {
   const wrap = h('div', { class: 'stack-tight', style: 'border-top:1px solid var(--line-subtle);padding-top:12px' });
-  const textsLine = l.texts_ok ? `OK to text: ${l.texts_ok_source ?? 'yes'}${l.texts_ok_at ? ` (${date(l.texts_ok_at)})` : ''}.` : l.texts_stopped ? 'They texted STOP: no texts until they text START.' : 'Not OK to text yet.';
   fill(wrap, h('span', { class: 'dp-label', style: 'margin:0' }, 'Contact preferences'),
-    h('span', { class: 'small' }, textsLine),
     h('span', { class: 'small' }, l.email_opted_out ? `Asked us to stop emailing (${date(l.email_opted_out_at)}). Only they can undo that.` : l.email ? 'Emails OK.' : 'No email.'),
     h('div', { class: 'row wrap', style: 'gap:8px;margin-top:6px' },
-      !l.texts_ok && !l.texts_stopped && l.phone ? btn('They said texts are OK', () => {
-        const how = input({ maxlength: '120', placeholder: 'Said yes on the phone', 'aria-label': 'How they said yes' });
-        dialog('Texts are OK?', h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, `Only turn this on if ${first(l.parent_name)} said yes to texts at ${phoneText(l.phone)}. Every text says how to stop.`), field('How did they say yes?', how)),
-          [{ label: 'Turn on texts', variant: 'primary', onClick: async () => { await patch(`/v1/leads/${l.id}`, { texts_ok: true, texts_ok_source: how.value.trim() || `Told ${me().name}` }); toast('Texts are on for this lead.'); done(); } }, { label: 'Cancel', variant: 'ghost' }]);
-        how.focus();
-      }, 'ghost') : null,
-      l.texts_ok ? btn('Stop texts', (e) => busy(e.currentTarget, async () => { await patch(`/v1/leads/${l.id}`, { texts_ok: false }); toast('No more texts to this lead.'); done(); }), 'ghost') : null,
       l.email && !l.email_opted_out ? btn('Don\'t email', (e) => { if (confirm(`Stop every email to ${l.email}? Only they can turn emails back on.`)) busy(e.currentTarget, async () => { await patch(`/v1/leads/${l.id}`, { email_ok: false }); toast('No more emails to that address.'); done(); }); }, 'ghost') : null));
   return wrap;
 }
@@ -371,21 +359,6 @@ function emailDialog({ path, to, templates, vars, done, recipients }) {
   } }, { label: 'Cancel', variant: 'ghost' }]);
   subject.focus();
 }
-function textDialog({ path, to, templates, vars, done }) {
-  const tpl = select([['', 'Write your own'], ...templates.map((t) => [t.id, t.name])], { 'aria-label': 'Template' });
-  const body = textarea('', { maxlength: '480' });
-  const count = h('p', { class: 'small muted', role: 'status', style: 'margin:0' });
-  const recount = () => { const n = body.value.length + 40; count.textContent = `${body.value.length} of 480 characters · about ${Math.max(1, Math.ceil(n / 153))} text${n > 160 ? 's' : ''}. "Diamond Protocol:" goes first and "Reply STOP to stop." last.`; };
-  body.addEventListener('input', recount);
-  tpl.addEventListener('change', () => { const t = templates.find((x) => x.id === tpl.value); if (t) { body.value = preview(t.body, vars).slice(0, 480); recount(); } });
-  recount();
-  dialog('Text', h('div', { class: 'stack' }, to ? h('p', { class: 'small muted', style: 'margin:0' }, `To ${to}`) : null, field('Template', tpl), field('Message', body), count),
-    [{ label: 'Send text', variant: 'primary', onClick: async () => { const r = await post(path, { body: body.value }); toast(r.note ?? 'Text sent.', r.status === 'failed' || r.status === 'held' ? 'warn' : 'good'); done(); } }, { label: 'Cancel', variant: 'ghost' }]);
-  body.focus();
-}
-
-// ---------- Timeline ----------
-const KIND_ICON = { created: 'In', stage: 'Stage', note: 'Note', call: 'Call', email: 'Email', text: 'Text', text_in: 'Reply', task: 'Task', task_done: 'Done', booking: 'Booking', membership: 'Membership', payment: 'Paid' };
 function timelineItem(x) {
   return h('li', { class: 'crm-tl-item' },
     h('div', { class: 'row wrap', style: 'gap:8px;align-items:baseline' }, h('span', { class: `dp-badge dp-badge--${x.kind === 'text_in' ? 'warn' : x.kind === 'payment' ? 'good' : 'muted'}` }, KIND_ICON[x.kind] ?? x.kind),
@@ -456,34 +429,33 @@ export function todayTasksPanel(tasks, refresh) {
 }
 
 // ---------- Client profile: contact history ----------
-// A panel that loads itself: the family's notes, calls, emails, texts, leads and tasks, with Email, Text, Add task and
-// Put back in pipeline. Coaches log notes and calls and add their own tasks; owners and front desk also email and text.
+// A panel that loads itself: the family's notes, calls, emails, leads and tasks, with Email, Add task and Put back in
+// pipeline. Coaches log notes and calls and add their own tasks; owners and front desk also email.
 export function contactHistoryPanel(clientId, client) {
   const box = panel('Contact history', { subtitle: 'Loading…' });
   (async () => {
     const [tl, tasks, templates, staff] = await Promise.all([get(`/v1/clients/${clientId}/timeline?limit=200`), get(`/v1/tasks?client_id=${clientId}&status=all`), get('/v1/message-templates'), isOwner() ? get('/v1/staff').catch(() => null) : null]);
     const again = () => { const next = contactHistoryPanel(clientId, client); box.replaceWith(next); };
     const works = !isCoach();
-    const emailable = tl.recipients.filter((r) => !r.email_block && r.email), textable = tl.recipients.filter((r) => !r.text_block);
+    const emailable = tl.recipients.filter((r) => !r.email_block && r.email);
     const vars = { parent: tl.recipients[0]?.name, athlete: client.name };
     const actions = h('div', { class: 'row wrap', style: 'gap:8px' },
       btn('Log a call', () => logDialog({ path: `/v1/clients/${clientId}/activity`, call: true, name: tl.recipients[0]?.name ?? client.name, done: again }), 'secondary'),
       btn('Add a note', () => logDialog({ path: `/v1/clients/${clientId}/activity`, call: false, name: client.name, done: again }), 'secondary'),
       works ? btn('Email', () => emailDialog({ path: `/v1/clients/${clientId}/email`, to: emailable[0]?.email, recipients: emailable, templates: templates.data.filter((t) => t.channel === 'email'), vars, done: again }), 'secondary', { disabled: !emailable.length }) : null,
-      works ? btn('Text', () => textDialog({ path: `/v1/clients/${clientId}/text`, to: textable.map((r) => r.name).join(', '), templates: templates.data.filter((t) => t.channel === 'text'), vars, done: again }), 'secondary', { disabled: !textable.length }) : null,
       works && !tl.leads.some((x) => OPEN.includes(x.status)) && !client.archived_at ? btn('Put back in pipeline', () => {
         const note = textarea('', { maxlength: '2000', placeholder: 'Why now: trial ended, asked about camp…' });
         dialog(`Put the ${client.family?.name ?? client.name} back in the pipeline`, h('div', { class: 'stack' }, h('p', { class: 'small muted', style: 'margin:0' }, 'Makes a lead for this family (Contacted) so you can work them like any lead. It moves along only on what they do from now on.'), field('Note', note)),
           [{ label: 'Make lead', variant: 'primary', onClick: async () => { const l = await post(`/v1/clients/${clientId}/lead`, { note: note.value || undefined }); toast('Lead made.'); location.hash = `#/leads/${l.id}`; } }, { label: 'Cancel', variant: 'ghost' }]);
       }, 'ghost') : null);
-    const why = works ? [emailable.length ? null : (tl.recipients[0]?.email_block ?? 'No email on file.'), textable.length ? null : (tl.recipients[0]?.text_block ?? null)].filter(Boolean) : [];
+    const why = works ? [emailable.length ? null : (tl.recipients[0]?.email_block ?? 'No email on file.')].filter(Boolean) : [];
     const leadLine = tl.leads.length ? h('p', { class: 'small', style: 'margin:0' }, 'In the pipeline: ', ...tl.leads.map((x, i) => [i ? ', ' : '', h('a', { href: `#/leads/${x.id}` }, `${x.parent_name} (${x.stage_label})`)])) : null;
     const list = h('ol', { class: 'crm-tl' });
     let shown = 6;
     const draw = () => fill(list, tl.data.slice(0, shown).map(timelineItem), tl.data.length > shown ? h('li', null, btn(`Show all ${tl.data.length}`, () => { shown = tl.data.length; draw(); }, 'ghost')) : null);
     draw();
     const openTasks = tasks.data.filter((t) => !t.done);
-    const fresh = panel('Contact history', { subtitle: 'Notes, calls, emails and texts with the family, their bookings and memberships.' }, actions,
+    const fresh = panel('Contact history', { subtitle: 'Notes, calls and emails with the family, their bookings and memberships.' }, actions,
       why.length ? h('p', { class: 'small muted', style: 'margin:0' }, why.join(' ')) : null, leadLine,
       tl.data.length ? list : h('p', { class: 'small muted', style: 'margin:0' }, 'Nothing logged yet.'),
       tasksBlock({ tasks: tasks.data, clientId, staff, done: again, title: `Tasks${openTasks.length ? ` (${openTasks.length})` : ''}`, flat: true }));
@@ -541,7 +513,7 @@ export async function viewLeadImport(main) {
     fill(out, err ? h('p', { class: 'warn-text', style: 'margin:0' }, err) : null,
       problems(p.errors ?? [], 'Fix these first'),
       problems(p.warnings ?? [], 'Might be someone you have', true),
-      !p.errors?.length && p.rows ? panel(`Ready: ${plural(p.rows, 'lead')}`, { subtitle: `${p.by_stage?.new ?? 0} New, ${p.by_stage?.contacted ?? 0} Contacted. Imported leads get no automatic emails or texts.` },
+      !p.errors?.length && p.rows ? panel(`Ready: ${plural(p.rows, 'lead')}`, { subtitle: `${p.by_stage?.new ?? 0} New, ${p.by_stage?.contacted ?? 0} Contacted. Imported leads get no automatic emails.` },
         h('div', { class: 'stack-tight' }, (p.sample ?? []).map((s) => h('div', { class: 'small' }, `Row ${s.row}: ${s.parent_name}${s.athlete_name ? ` for ${s.athlete_name}` : ''} · ${[s.email, phoneText(s.phone)].filter(Boolean).join(' · ')} · ${s.source} · ${s.stage}`))),
         p.warnings?.length ? h('label', { class: 'row small', style: 'gap:8px;min-height:44px' }, confirmBox, h('span', null, 'I checked the rows above: import them anyway')) : null,
         h('div', null, btn(`Import ${plural(p.rows, 'lead')}`, (e) => busy(e.currentTarget, async () => {
@@ -597,12 +569,12 @@ export async function viewLeadSettings(main) {
     view();
     return wrap;
   };
-  const newCh = select([['email', 'Email'], ['text', 'Text']], { 'aria-label': 'Kind' }), newName = input({ maxlength: '80', placeholder: 'Name' }), newSubject = input({ maxlength: '150', placeholder: 'Subject (emails)' }), newBody = textarea('', { placeholder: 'Hi {first_name}, …' });
-  const tplPanel = panel('Message templates', { subtitle: `For one-to-one emails and texts from a lead's page and a client's contact history. Placeholders: ${Object.entries(templates.placeholders).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(', ')}.` },
+  const newName = input({ maxlength: '80', placeholder: 'Name' }), newSubject = input({ maxlength: '150', placeholder: 'Subject (emails)' }), newBody = textarea('', { placeholder: 'Hi {first_name}, …' });
+  const tplPanel = panel('Message templates', { subtitle: `For one-to-one emails from a lead's page and a client's contact history. Placeholders: ${Object.entries(templates.placeholders).map(([k, v]) => `${k} (${v.toLowerCase()})`).join(', ')}.` },
     templates.data.map(tplRow),
     owner ? h('details', null, h('summary', { class: 'small', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Add a template'),
-      h('form', { class: 'stack', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => { await post('/v1/message-templates', { channel: newCh.value, name: newName.value, subject: newCh.value === 'email' ? newSubject.value : undefined, body: newBody.value }); toast('Template added.'); viewLeadSettings(main); }); } },
-        h('div', { class: 'form-grid' }, field('Kind', newCh), field('Name', newName)), field('Subject', newSubject), field('Message', newBody), h('div', null, btn('Add template', null, 'secondary', { type: 'submit' })))) : null);
+      h('form', { class: 'stack', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => { await post('/v1/message-templates', { channel: 'email', name: newName.value, subject: newSubject.value, body: newBody.value }); toast('Template added.'); viewLeadSettings(main); }); } },
+        field('Name', newName), field('Subject', newSubject), field('Message', newBody), h('div', null, btn('Add template', null, 'secondary', { type: 'submit' })))) : null);
   // Google review requests (moved from the leads page).
   const reviewUrl = input({ type: 'url', placeholder: 'https://g.page/r/.../review', value: reviews.review_url, 'aria-label': 'Google review link' });
   const reviewOn = h('input', { type: 'checkbox', checked: reviews.on });

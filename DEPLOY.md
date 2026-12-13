@@ -36,13 +36,7 @@ fly certs add app.yourdomain.com
 ## 4. Connect the outside services
 - **Stripe webhook:** Stripe Dashboard → Developers → Webhooks → add `https://app.yourdomain.com/stripe/webhook` with the events listed in CHECKLIST.md. Put its signing secret in `STRIPE_WEBHOOK_SECRET` and redeploy.
 - **Email:** in Resend, verify your domain (add the DNS records it gives you). Test by signing in to `/client` as a parent.
-- **Text messages (optional):** until these are set, texts are only logged under API & integrations → Texts.
-  1. Create a Twilio account at twilio.com and buy a local number with SMS.
-  2. Register for US texting in Twilio: **Messaging → Regulatory Compliance → A2P 10DLC**. Register your business (brand) and one campaign of type "Customer care / account notifications". Use your EIN, and describe the opt-in: "Parents turn texts on in our parent portal at https://app.yourdomain.com/client". US carriers block texts from unregistered numbers, and approval can take a week or two.
-  3. In Render → **diamond-protocol → Environment** set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` (Twilio Console home page) and `TWILIO_FROM` (your number, or the `MG…` Messaging Service ID if you made one).
-  4. In Twilio → your number → **Messaging configuration**, set "A message comes in" to Webhook `https://app.yourdomain.com/sms/inbound` (HTTP POST). This records STOP, START and HELP and emails you any other reply.
-  5. After Render redeploys, open **API & integrations → Texts** and send yourself a test text.
-  On staging, also set `SMS_ONLY_TO` to your own mobile number so demo families are never texted.
+- **Text messages:** removed (owner decision, December 2026). Families get app notifications instead, with email as the fallback; there is nothing to set up. Any `TWILIO_*` or `SMS_ONLY_TO` values left in Render are ignored and can be deleted.
 - **iPhone app:** set the server address in the app to `https://app.yourdomain.com`.
 
 ## 5. Check it's healthy
@@ -136,10 +130,8 @@ Push changes to the repository. GitHub runs the full test suite and checks the D
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | First start only. |
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `CURRENCY` | Payments. |
 | `RESEND_API_KEY`, `EMAIL_FROM` | Email. |
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM` | Text messages (see section 4). Without them texts are only logged. |
 | `WHOOP_CLIENT_ID`, `WHOOP_CLIENT_SECRET` | Optional. Lets parents (and coaches) link an athlete's WHOOP account so recovery, sleep, strain and workouts arrive on their own (Settings → Wearables shows the setup and the redirect address to register at developer.whoop.com). Without them the Connect WHOOP button doesn't show. |
 | `FORMCHECK_S3_BUCKET` (and `FORMCHECK_S3_ENDPOINT`, `FORMCHECK_S3_KEY_ID`, `FORMCHECK_S3_SECRET` when they differ from the backups') | Optional. A private bucket for athletes' form-check clips (see Form-check videos below). Until it's set, the app doesn't offer Send a form check. Never the backups bucket. |
 | `OURA_CLIENT_ID`, `OURA_CLIENT_SECRET` | Optional. The same for Oura rings (an application at cloud.ouraring.com/oauth/applications). |
 | `ANTHROPIC_API_KEY` | Optional. Claude reads program PDFs and photos into a draft (Programs → Build from a PDF; without the key that page says it needs one) and rewords the drafted progress notes for parents; coaches check and approve both. Without it the plain note drafts are used. `DP_AI_MODEL` picks the notes model, `DP_WORKOUT_MODEL` the PDF reader's (default `claude-opus-5`). |
 | `ANTHROPIC_WORKSPACE_ID` | Optional. Only when Anthropic answers "This API key is not scoped to a workspace": the key was made at the organization level, so the request has to name the workspace to bill. Copy the workspace's ID from console.anthropic.com → Settings → Workspaces, or make a new key inside a workspace instead and leave this empty. |
-| `SMS_ONLY_TO` | Staging: only these phone numbers (comma list) are really texted; the rest are held in the log. |

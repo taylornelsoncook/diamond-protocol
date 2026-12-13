@@ -7,7 +7,7 @@ import { resetRateLimits } from '../src/services/security.js';
 import { addDaysToDate, localDate, weekdayOf, zonedToUtc } from '../src/util.js';
 import { atRisk } from '../src/services/insights.js';
 import { candidates } from '../src/services/spots.js';
-import { sendReminders } from '../src/services/sms.js';
+import { sendReminders } from '../src/services/notices.js';
 import { runReviewRequests } from '../src/services/reviews.js';
 import { exportFamily } from '../src/services/legal.js';
 import { recipients } from '../src/services/campaigns.js';
@@ -111,14 +111,12 @@ test('archived clients leave lists, search, pickers, counts and automatic messag
   assert.ok(atRisk(app.ctx).some((r) => r.client_id === stays.id));
   assert.ok(!atRisk(app.ctx).some((r) => r.client_id === gone.id), 'no "check on" nudges');
   assert.ok(!candidates(app.ctx, { ...tomorrow, starts_at: tomorrow.starts_at }).some((f) => f.athletes.some((a) => a.id === gone.id)), 'no open-spot offers');
-  // A booking that slipped through before archiving gets no reminder text.
+  // A booking that slipped through before archiving gets no reminder.
   app.ctx.db.run(`INSERT INTO bookings (id, session_id, client_id, status, coverage, created_at, updated_at) VALUES ('bkg_slip', ?, ?, 'booked', 'none', ?, ?)`, tomorrow.id, gone.id, '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z');
-  app.ctx.sms = {};
   app.ctx.db.run(`INSERT INTO bookings (id, session_id, client_id, status, coverage, created_at, updated_at) VALUES ('bkg_stay', ?, ?, 'booked', 'none', ?, ?)`, tomorrow.id, stays.id, '2020-01-01T00:00:00.000Z', '2020-01-01T00:00:00.000Z');
-  app.ctx.db.run(`UPDATE guardians SET sms_opt_in_at = ? WHERE family_id IN (?, ?)`, new Date().toISOString(), gone.family.id, stays.family.id);
   await sendReminders(app.ctx, zonedToUtc(d, '09:00', TZ));
-  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE family_id = ?`, stays.family.id).n, 1, 'the family still training gets its reminder');
-  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE family_id = ?`, gone.family.id).n, 0);
+  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM push_notices WHERE client_id = ? AND kind = 'reminder'`, stays.id).n, 1, 'the athlete still training gets their reminder');
+  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM push_notices WHERE client_id = ?`, gone.id).n, 0);
   app.ctx.db.run(`DELETE FROM bookings WHERE id = 'bkg_slip'`);
   // Google review asks skip them too (their 10th session this week would otherwise trigger one).
   await owner('PATCH', '/v1/settings', { review_url: 'https://g.page/r/example/review', review_requests: 'on' });

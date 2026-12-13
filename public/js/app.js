@@ -581,7 +581,7 @@ async function trialOfferDialog(x) {
       field('Price ($)', price, `${p.session.drop_in_cents != null ? `Drop-in is ${money(p.session.drop_in_cents)}.` : `No drop-in price; up to ${money(p.max_price_cents)}.`} 0 makes it free. Charged to the family's card when they book; members whose membership covers the class aren't charged.`),
       field('Send to up to', count, who)),
     p.open_leads_with_email ? h('p', { class: 'small muted', style: 'margin:0' }, `${p.open_leads_with_email} open ${p.open_leads_with_email === 1 ? 'lead' : 'leads'} with an email ${p.open_leads_with_email === 1 ? 'isn\'t' : 'aren\'t'} included: booking from a link needs a family account and a signed waiver. Send them your sign-up link from Leads.`) : null,
-    field('Message', msg, '{athlete} becomes the athlete\'s first name and {price} the price. The booking link is added below it. Families who turned on texts also get a short text.'),
+    field('Message', msg, '{athlete} becomes the athlete\'s first name and {price} the price. The booking link is added below it. The athlete gets an app notification too.'),
     h('div', { class: 'dp-label' }, 'Preview, for a sample family'), preview,
     h('p', { class: 'small muted', style: 'margin:0' }, `Valid until the session starts (${ends}). First to book gets each spot; after that the link says it's full.`),
     err,
@@ -673,36 +673,33 @@ function coachesPanel(t) {
     t.facility_time_off.length ? h('p', { class: 'small muted', style: 'margin:8px 0 0' }, `Facility closed: ${t.facility_time_off.map(offText).map((s) => s.replace(/^Off /, '')).join(' · ')}`) : null);
 }
 
-// ---------- Group messages (announcement emails and group texts) ----------
-// Owner only. Email or text a group: every family, members, lapsed members, families without a membership, families
-// whose free trial ended, or leads (by stage). The preview shows who it reaches and who is left out, and why (asked to
-// stop emails, texts not turned on, texted STOP, no email or phone, archived, asked for deletion).
+// ---------- Group messages (announcement emails) ----------
+// Owner only. Email a group: every family, members, lapsed members, families without a membership, families whose
+// free trial ended, or leads (by stage). The preview shows who it reaches and who is left out, and why (asked to stop
+// emails, no email, archived, asked for deletion).
 const GROUPS = [['everyone', 'All families'], ['members', 'Members'], ['lapsed', 'Lapsed members (canceled in the last year)'], ['no_membership', 'Families without a membership'], ['trial_ended', 'Families whose free trial ended without joining'], ['leads', 'Families who asked about training (leads)']];
 async function viewCampaigns(main) {
   const [{ data }, settings] = await Promise.all([get('/v1/campaigns'), get('/v1/settings')]);
   let editing = null, reach = null;
-  const f = { channel: select([['email', 'Email'], ['text', 'Text']], { 'aria-label': 'Send as' }), subject: input({ maxlength: '120', placeholder: 'Summer camp registration is open' }), body: h('textarea', { class: 'dp-input', rows: '10', placeholder: 'Hi {first_name},\n\nSummer camp runs June 9 to 13...' }),
+  const f = { subject: input({ maxlength: '120', placeholder: 'Summer camp registration is open' }), body: h('textarea', { class: 'dp-input', rows: '10', placeholder: 'Hi {first_name},\n\nSummer camp runs June 9 to 13...' }),
     group: select(GROUPS, { 'aria-label': 'Who it goes to' }), age_min: input({ type: 'number', min: '3', max: '99', inputmode: 'numeric', placeholder: 'Any', style: 'width:90px' }), age_max: input({ type: 'number', min: '3', max: '99', inputmode: 'numeric', placeholder: 'Any', style: 'width:90px' }), sport: input({ placeholder: 'Any sport' }) };
   const stageBoxes = LEAD_STAGE_LIST.map(([k, label]) => [k, h('input', { type: 'checkbox', value: k, checked: k === 'new' || k === 'contacted' }), label]);
   const stagesRow = h('fieldset', { class: 'row wrap', style: 'gap:4px 16px;border:0;padding:0;margin:0' }, h('legend', { class: 'dp-label' }, 'Lead stages'), stageBoxes.map(([, el, label]) => h('label', { class: 'row small', style: 'gap:6px;min-height:44px' }, el, h('span', null, label))));
   const subjectField = field('Subject', f.subject);
   const count = h('p', { class: 'small muted', style: 'margin:0' });
-  const isText = () => f.channel.value === 'text';
   const audience = () => ({ group: f.group.value, age_min: f.age_min.value || null, age_max: f.age_max.value || null, sport: f.sport.value || undefined,
     ...(f.group.value === 'leads' ? { stages: stageBoxes.filter(([, el]) => el.checked).map(([k]) => k) } : {}) });
-  const body = () => ({ channel: f.channel.value, subject: isText() ? undefined : f.subject.value, body: f.body.value, audience: audience() });
+  const body = () => ({ channel: 'email', subject: f.subject.value, body: f.body.value, audience: audience() });
   const reachBox = h('div', { class: 'stack-tight' }), err = h('div', { class: 'dp-error', role: 'alert' });
   const sendBtn = btn('Send', (e) => send(e.currentTarget), 'primary');
   const testBtn = btn('Send me a test', (e) => busy(e.currentTarget, async () => { err.textContent = ''; try { const c = await save(); const r = await post(`/v1/campaigns/${c.id}/test`); toast(`Test sent to ${r.sent_to}.`); } catch (x) { err.textContent = x.message; } }), 'secondary');
   const shape = () => {
-    subjectField.hidden = isText(); testBtn.hidden = isText(); stagesRow.hidden = f.group.value !== 'leads';
-    f.body.maxLength = isText() ? 480 : 20000;
-    count.textContent = isText() ? `${f.body.value.length} of 480 characters. "${settings.business_name}:" goes first and "Reply STOP to stop." last. Only parents who turned texts on, and leads who said texts are OK, get it.` : '';
+    stagesRow.hidden = f.group.value !== 'leads';
   };
   let t;
   const refreshReach = () => { shape(); clearTimeout(t); t = setTimeout(async () => {
     try {
-      reach = await post('/v1/campaigns/preview', { audience: audience(), channel: f.channel.value });
+      reach = await post('/v1/campaigns/preview', { audience: audience(), channel: 'email' });
       const lo = reach.left_out;
       fill(reachBox, h('p', { class: 'small', style: 'margin:0' }, h('span', { class: 'strong' }, `Goes to ${reach.count} ${reach.count === 1 ? 'person' : 'people'}`), reach.sample.length ? `: ${reach.sample.join(', ')}${reach.count > reach.sample.length ? ' and more' : ''}.` : '.'),
         lo.count ? h('details', null, h('summary', { class: 'small', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, `Left out: ${lo.count} (${Object.entries(lo.reasons).map(([k, n]) => `${n} ${k.toLowerCase()}`).join(', ')})`),
@@ -711,27 +708,26 @@ async function viewCampaigns(main) {
       sendBtn.textContent = `Send to ${reach.count}`; sendBtn.disabled = !reach.count;
     } catch (e) { reach = null; fill(reachBox, h('p', { class: 'small warn-text', style: 'margin:0' }, e.message)); sendBtn.disabled = true; }
   }, 250); };
-  for (const el of [f.channel, f.group, f.age_min, f.age_max, f.sport, ...stageBoxes.map(([, el]) => el)]) { el.addEventListener('input', refreshReach); el.addEventListener('change', refreshReach); }
-  f.body.addEventListener('input', shape);
+  for (const el of [f.group, f.age_min, f.age_max, f.sport, ...stageBoxes.map(([, el]) => el)]) { el.addEventListener('input', refreshReach); el.addEventListener('change', refreshReach); }
   const save = async () => { editing = editing ? await patch(`/v1/campaigns/${editing.id}`, body()) : await post('/v1/campaigns', body()); return editing; };
   async function send(button) {
     err.textContent = '';
     if (!reach?.count) return;
-    if (!confirm(`Send this ${isText() ? 'text' : `email "${f.subject.value}"`} to ${reach.count} ${reach.count === 1 ? 'person' : 'people'} now? This can't be undone.`)) return;
+    if (!confirm(`Send this email "${f.subject.value}" to ${reach.count} ${reach.count === 1 ? 'person' : 'people'} now? This can't be undone.`)) return;
     await busy(button, async () => {
       try { const c = await save(); const r = await post(`/v1/campaigns/${c.id}/send`, { confirm_count: reach.count }); toast(`Sent to ${r.sent} ${r.sent === 1 ? 'person' : 'people'}.`); editing = null; render(); }
       catch (e) { err.textContent = e.message; }
     });
   }
   const load = (c) => {
-    editing = c.status === 'draft' ? c : null; f.channel.value = c.channel ?? 'email'; f.subject.value = c.channel === 'text' ? '' : c.subject; f.body.value = c.body; f.group.value = c.audience.group;
+    editing = c.status === 'draft' && c.channel !== 'text' ? c : null; f.subject.value = c.subject; f.body.value = c.body; f.group.value = c.audience.group;
     f.age_min.value = c.audience.age_min ?? ''; f.age_max.value = c.audience.age_max ?? ''; f.sport.value = c.audience.sport ?? '';
     for (const [k, el] of stageBoxes) el.checked = (c.audience.stages ?? ['new', 'contacted']).includes(k);
     refreshReach(); main.scrollIntoView({ behavior: 'smooth' });
   };
   const compose = panel('New message', { subtitle: 'For news every family should hear: camp registration, a closure, a new class. Receipts and booking emails go out on their own. Write {first_name} for the parent\'s first name. Email links are counted when clicked, and every email ends with your address and a "stop these emails" link.' },
     settings.business_address ? null : h('p', { class: 'warn-text', style: 'margin:0' }, 'Add your mailing address in Schedule → Hours & settings first. US law (CAN-SPAM) requires it at the bottom of announcement emails.'),
-    h('div', { class: 'form-grid' }, field('Send as', f.channel), field('Who it goes to', f.group)), stagesRow,
+    field('Who it goes to', f.group), stagesRow,
     subjectField, field('Message', f.body), count,
     h('div', { class: 'form-grid' }, field('Sport (optional)', f.sport), h('div', { class: 'row wrap', style: 'gap:12px' }, field('Athlete age from', f.age_min), field('to', f.age_max))),
     reachBox, err,
@@ -740,9 +736,9 @@ async function viewCampaigns(main) {
   const rows = data.map((c) => h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
     h('div', { class: 'grow stack-tight', style: 'min-width:200px' }, h('span', { class: 'strong', style: 'overflow-wrap:anywhere' }, c.subject), h('span', { class: 'small muted' }, `${c.channel === 'text' ? 'Text' : 'Email'} · ${c.audience_text} · ${c.status === 'draft' ? `draft, ${ago(c.created_at)}` : `sent ${date(c.sent_at)}`}`)),
     c.status === 'draft' ? h('span', { class: 'dp-badge dp-badge--neutral' }, 'Draft') : h('span', { class: 'small' }, c.channel === 'text' ? `${c.sent} sent` : `${c.sent} sent · ${c.clicked} clicked${c.stopped ? ` · ${c.stopped} stopped` : ''}`),
-    c.status === 'draft' ? btn('Edit', () => load(c), 'ghost') : btn('Copy', (e) => busy(e.currentTarget, async () => load(await post(`/v1/campaigns/${c.id}/copy`))), 'ghost'),
+    c.status === 'draft' && c.channel !== 'text' ? btn('Edit', () => load(c), 'ghost') : btn('Copy', (e) => busy(e.currentTarget, async () => load(await post(`/v1/campaigns/${c.id}/copy`))), 'ghost'),
     c.status === 'draft' ? btn('Delete', (e) => { if (confirm('Delete this draft?')) busy(e.currentTarget, async () => { await api('DELETE', `/v1/campaigns/${c.id}`); render(); }); }, 'ghost') : null));
-  fill(main, header('Group messages', 'Emails and texts to families and leads, narrowed by membership, stage, age and sport.'), leadNav('campaigns'),
+  fill(main, header('Group messages', 'Emails to families and leads, narrowed by membership, stage, age and sport.'), leadNav('campaigns'),
     compose, panel('Sent and drafts', {}, rows.length ? rows : h('p', { class: 'muted' }, 'Nothing sent yet.')));
   refreshReach();
 }
@@ -1068,7 +1064,7 @@ async function viewClient(main, id) {
     const view = () => fill(wrap,
       h('div', { class: 'grow stack-tight', style: 'min-width:200px' },
         h('span', { class: 'strong' }, g.name, g.is_primary ? h('span', { class: 'small muted' }, ' (primary)') : null, g.relationship ? h('span', { class: 'small muted' }, ` · ${g.relationship}`) : null),
-        h('span', { class: 'small muted' }, [g.email, g.phone ? phoneText(g.phone) : null, { on: 'Gets texts', stopped: 'Replied STOP to texts' }[g.texts]].filter(Boolean).join(' · '))),
+        h('span', { class: 'small muted' }, [g.email, g.phone ? phoneText(g.phone) : null].filter(Boolean).join(' · '))),
       h('div', { class: 'row wrap', style: 'gap:4px' },
         g.phone ? h('a', { class: 'dp-btn dp-btn--ghost', href: telHref(g.phone) }, 'Call') : null,
         g.phone ? h('a', { class: 'dp-btn dp-btn--ghost', href: smsHref(g.phone) }, 'Text') : null,
@@ -1086,8 +1082,8 @@ async function viewClient(main, id) {
         if (ef.phone.value.replace(/\D/g, '').slice(-10) !== String(g.phone ?? '').replace(/\D/g, '').slice(-10)) body.phone = ef.phone.value.trim() || null;
         if (!Object.keys(body).length) return view();
         try {
-          const r = await patch(`/v1/families/${fam.id}/guardians/${g.id}`, body);
-          toast(`${ef.name.value.trim().split(' ')[0]}'s details saved.${body.email ? ' Send the sign-in email so they know the new address.' : ''}${r.texts_turned_off ? ' Texts are off for the new number until they turn them on in the Athlete app.' : ''}`);
+          await patch(`/v1/families/${fam.id}/guardians/${g.id}`, body);
+          toast(`${ef.name.value.trim().split(' ')[0]}'s details saved.${body.email ? ' Send the sign-in email so they know the new address.' : ''}`);
           render();
         } catch (x) { err.textContent = x.message; }
       }); } },
@@ -1121,6 +1117,11 @@ async function viewClient(main, id) {
   const openAdd = hashQuery().get('add') === 'sibling';
   const familyPanel = fam ? panel(fam.name, { subtitle: fam.waiver.signed ? `Waiver signed ${date(fam.waiver.signed_at)} by ${fam.waiver.signed_by?.split(' <')[0]}` : 'Waiver not signed yet. Parents sign it in the Athlete app before booking.' },
       ...fam.guardians.map(guardianRow),
+      // App notifications (no texts any more): whether a phone gets this athlete's reminders and updates, so staff can ask
+      // the family to turn them on (the day-before reminder falls back to email when nobody can get one).
+      c.notifications ? h('p', { class: c.notifications.on ? 'small' : 'small warn-text', style: 'margin:0' }, c.notifications.on
+        ? `App notifications: on for ${c.name.split(' ')[0]}.`
+        : `App notifications: off. No phone gets ${c.name.split(' ')[0]}'s reminders and updates yet; ask the family to open the Athlete app and turn notifications on.`) : null,
       // Photo and video (version 98): what the parent allowed for this athlete; a coach checks it before posting anything.
       h('p', { class: 'small', style: 'margin:0' }, 'Photos and video for ', c.name.split(' ')[0], ': ', h('strong', null, c.media?.summary ?? 'Coaching use only'),
         c.media?.signed ? ` (chosen by ${c.media.signed_by?.split(' <')[0]} ${date(c.media.signed_at)}${c.media.withdrawn_at ? `, public use withdrawn ${date(c.media.withdrawn_at)}` : c.media.current ? '' : ', under earlier wording'})` : c.media?.published ? ' (no release signed yet: coaching use only, nothing public)' : ' (the release isn\'t published yet)'),
@@ -1261,7 +1262,7 @@ async function viewClient(main, id) {
   // Archive: owners and coaches. Refused with a membership; upcoming bookings are canceled only after a second yes.
   const canArchive = role !== 'front_desk';
   const archive = (e) => {
-    if (!confirm(`Archive ${first}? They leave the client list, search and pickers, and get no automatic emails or texts. Nothing is deleted and you can bring them back any time.`)) return;
+    if (!confirm(`Archive ${first}? They leave the client list, search and pickers, and get no automatic emails or notifications. Nothing is deleted and you can bring them back any time.`)) return;
     busy(e.currentTarget, async () => {
       try { await post(`/v1/clients/${id}/archive`); }
       catch (err) { if (err.code !== 'confirm_required' || !confirm(`${err.message}\n\nArchive and cancel them?`)) throw err; await post(`/v1/clients/${id}/archive`, { confirm: true }); }
@@ -1322,7 +1323,7 @@ async function viewClient(main, id) {
   fill(main,
     header(h('span', { class: 'row wrap', style: 'gap:12px;align-items:center' }, c.name, ...(c.tags ?? []).map(tagChip), idChip(c.athlete_id), trainingTag(c), c.archived_at ? h('span', { class: 'dp-badge dp-badge--muted' }, 'Archived') : null), [age != null ? `Age ${age}` : null, c.grad_year ? `Class of ${c.grad_year}` : null, c.sport, c.position, c.email, `client since ${date(c.created_at)}`].filter(Boolean).join(' · '),
       h('div', { class: 'row' }, isOwner() ? btn('Tags', () => clientTagsDialog(c), 'ghost', { title: 'Add or take off a profile tag like Legacy' }) : null, canArchive && !c.archived_at ? btn('Archive', archive, 'ghost') : null, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/clients' }, 'All clients'))),
-    c.archived_at ? h('div', { class: 'dp-panel row wrap', role: 'note', style: 'gap:12px;align-items:center' }, h('span', { class: 'grow' }, `Archived ${date(c.archived_at)}${c.archived_by ? ` by ${c.archived_by}` : ''}. ${first} is hidden from lists and pickers and gets no automatic emails or texts.`), canArchive ? btn(`Bring ${first} back`, restore, 'primary') : null) : null,
+    c.archived_at ? h('div', { class: 'dp-panel row wrap', role: 'note', style: 'gap:12px;align-items:center' }, h('span', { class: 'grow' }, `Archived ${date(c.archived_at)}${c.archived_by ? ` by ${c.archived_by}` : ''}. ${first} is hidden from lists and pickers and gets no automatic emails or notifications.`), canArchive ? btn(`Bring ${first} back`, restore, 'primary') : null) : null,
     c.from_import?.needs_finishing ? h('div', { class: 'dp-panel', role: 'note', style: 'border-left:3px solid var(--amber)' }, h('span', { class: 'warn-text' }, `Made from ${c.from_import.source ? `the ${c.from_import.source} upload` : 'a device upload'} on ${new Date(c.from_import.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, with only the name in the file. Add a parent, contact details and the waiver (Family tab). Until then nobody can sign in and nothing is sent.`)) : null,
     c.payment_locked ? h('div', { class: 'dp-panel', role: 'note', style: 'border-left:3px solid var(--amber)' }, h('span', { class: 'warn-text' }, `Locked out over a declined membership payment${c.payment_locked.amount_cents != null ? ` (${money(c.payment_locked.amount_cents)})` : ''}${c.payment_locked.athletes.length && !c.payment_locked.athletes.includes(c.name) ? ` for ${c.payment_locked.athletes.join(', ')}` : ''}. The family can only update the card and pay in the Athlete app; workouts, booking online and self check-in are paused. You can still book and check them in here.`)) : null,
     c.medical_notes ? h('div', { class: 'test-banner', role: 'note' }, `Medical: ${c.medical_notes}`, c.emergency_name || c.emergency_phone ? [' · Emergency: ', c.emergency_name ?? '', ' ', c.emergency_phone ? h('a', { href: telHref(c.emergency_phone), style: 'color:inherit;text-decoration:underline' }, c.emergency_phone) : null] : null) : null,
@@ -1597,7 +1598,7 @@ async function viewNewClient(main) {
 
 // ---------- Billing ----------
 // ---------- Pay links ----------
-const sentText = (l) => (l.emailed || l.texted ? `Pay link sent${l.emailed ? ` by email${l.texted ? ' and text' : ''}` : ' by text'}.` : 'Pay link ready.');
+const sentText = (l) => (l.emailed ? `Pay link sent by email${l.notified ? ' and to the app' : ''}.` : 'Pay link ready.');
 const copyLink = async (url) => { await navigator.clipboard?.writeText(url).catch(() => {}); toast('Pay link copied. Paste it into a text or email.'); };
 function payLinkActions(l, render) {
   return h('div', { class: 'row', style: 'gap:8px;flex-wrap:nowrap' },
@@ -1617,7 +1618,7 @@ function payLinksPanel(clientId, first, owed, products, render) {
   kind.addEventListener('change', () => { custom.hidden = kind.value !== 'custom'; });
   const body = () => (kind.value === 'custom' ? { kind: 'custom', client_id: clientId, description: desc.value, amount_cents: Math.round(Number(amount.value) * 100) } : { kind: 'product', client_id: clientId, product_id: kind.value });
   const openFor = (o) => owed.open_links.find((l) => (o.invoice_id && l.invoice_id === o.invoice_id) || (o.booking_id && l.booking_id === o.booking_id));
-  return panel('Pay links', { subtitle: `Send ${first}'s family a link to pay by card, no sign-in needed. Emails go to every parent; texts go to parents who turned them on.` },
+  return panel('Pay links', { subtitle: `Send ${first}'s family a link to pay by card, no sign-in needed. Emails go to every parent, and the athlete\'s app gets a notification.` },
     owed.data.length ? h('div', { class: 'stack-tight' }, h('div', { class: 'dp-label' }, 'Owed now'), owed.data.map((o) => h('div', { class: 'list-item' },
       h('div', { class: 'grow stack-tight' }, h('span', null, o.description), h('span', { class: 'small muted' }, `${money(o.amount_cents)}${openFor(o)?.sent_at ? ` · link sent ${ago(openFor(o).sent_at)}` : ''}`)),
       btn('Send pay link', make(o, true), 'outline'), btn('Copy link', make(o, false), 'ghost')))) : h('p', { class: 'muted', style: 'margin:0' }, 'Nothing owed right now.'),
@@ -4163,12 +4164,12 @@ async function viewScheduleSetup(main) {
   const emailPanel = panel('Automatic emails', { subtitle: 'Sent from your email address once email is connected. Every email also appears in the outbox under API & integrations.' },
     emailBoxes.map(([, cb, label]) => h('label', { class: 'row small', style: 'gap:8px;min-height:36px' }, cb, h('span', null, label))),
     h('div', null, btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/settings', { emails_off: emailBoxes.filter(([, cb]) => !cb.checked).map(([k]) => k) }); toast('Saved.'); }), 'secondary')));
-  const TEXTS = { reminder: 'Reminder the day before a booked session', waitlist: 'When an athlete moves off the waitlist', canceled: 'When you cancel a session', payment_failed: 'When a membership payment doesn\'t go through' };
-  const textsOff = new Set((settings.texts_off ?? '').split(',').filter(Boolean));
-  const textBoxes = Object.entries(TEXTS).map(([k, label]) => [k, h('input', { type: 'checkbox', checked: !textsOff.has(k) }), label]);
-  const textPanel = panel('Automatic texts', { subtitle: 'Only sent to parents who turn texts on in the Athlete app. Every text also appears under API & integrations → Texts.' },
-    textBoxes.map(([, cb, label]) => h('label', { class: 'row small', style: 'gap:8px;min-height:36px' }, cb, h('span', null, label))),
-    h('div', null, btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/settings', { texts_off: textBoxes.filter(([, cb]) => !cb.checked).map(([k]) => k) }); toast('Saved.'); }), 'secondary')));
+  const NOTICES = { reminder: 'Reminder the day before a booked session', waitlist: 'When an athlete moves off the waitlist', canceled: 'When you cancel a session', payment_failed: 'When a membership payment doesn\'t go through' };
+  const noticesOff = new Set((settings.notices_off ?? '').split(',').filter(Boolean));
+  const noticeBoxes = Object.entries(NOTICES).map(([k, label]) => [k, h('input', { type: 'checkbox', checked: !noticesOff.has(k) }), label]);
+  const textPanel = panel('Automatic app notifications', { subtitle: 'Sent to the athlete in the Athlete app (the bell), and to every phone that allowed notifications. Families whose phones don\'t get notifications are emailed the day-before reminder instead.' },
+    noticeBoxes.map(([, cb, label]) => h('label', { class: 'row small', style: 'gap:8px;min-height:36px' }, cb, h('span', null, label))),
+    h('div', null, btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/settings', { notices_off: noticeBoxes.filter(([, cb]) => !cb.checked).map(([k]) => k) }); toast('Saved.'); }), 'secondary')));
   const digestOn = h('input', { type: 'checkbox', checked: settings.weekly_digest !== 'off' });
   const digestOut = h('pre', { class: 'small muted', style: 'white-space:pre-wrap;margin:0' });
   const digestPanel = panel('Weekly summary email', { subtitle: 'Every Monday at 7 am: money in, members, athletes to check on, open spots and three things worth doing this week. Sent to every owner.' },
@@ -4183,7 +4184,7 @@ async function viewScheduleSetup(main) {
     h('div', { class: 'row wrap' }, h('div', { class: 'grow', style: 'min-width:260px' }, monthlyMode),
       btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/settings', { monthly_reports: monthlyMode.value }); toast('Saved.'); }), 'secondary'),
       h('a', { class: 'dp-btn dp-btn--ghost', href: '#/programs/monthly' }, 'Open the reports')));
-  fill(main, header('Hours & settings', 'Hours, policies, sign-up, terms, emails and texts.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/schedule' }, 'Schedule')), hours, timeOffPanel(timeOff.data, coaches), checkinPanel(locs.data, kiosks.data), setPanel, rankingsPanel(settings), readinessPanel(settings),
+  fill(main, header('Hours & settings', 'Hours, policies, sign-up, terms, emails and notifications.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/schedule' }, 'Schedule')), hours, timeOffPanel(timeOff.data, coaches), checkinPanel(locs.data, kiosks.data), setPanel, rankingsPanel(settings), readinessPanel(settings),
     isOwner() ? [signupPanel, legalPanel, digestPanel, monthlyPanel, emailPanel, textPanel] : null);
 }
 

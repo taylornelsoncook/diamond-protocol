@@ -237,54 +237,25 @@ test('one-to-one email: templates filled in, a stop link that sticks, and opted-
   assert.equal(db().get('SELECT next_follow_up_at FROM leads WHERE id = ?', f.id).next_follow_up_at, null);
 });
 
-test('one-to-one texts: only with their OK on a US mobile, never after STOP, always with the business name and how to stop', async () => {
-  const l = await addLead(desk, { parent_name: 'Tara Text', email: 'tara@example.com', phone: '(512) 555-0120', athlete_name: 'Ty Text' });
-  const no = await desk('POST', `/v1/leads/${l.id}/text`, { body: 'Hi!' });
-  assert.equal(no.status, 409);
-  assert.match(no.body.error.message, /haven't said texts are OK/);
-  assert.equal((await desk('PATCH', `/v1/leads/${l.id}`, { texts_ok: true })).status, 400, 'staff say how they said yes');
-  const ok = (await desk('PATCH', `/v1/leads/${l.id}`, { texts_ok: true, texts_ok_source: 'Said yes on the phone' })).body;
-  assert.deepEqual([ok.texts_ok, ok.texts_ok_source], [true, 'Said yes on the phone']);
-  const r = await desk('POST', `/v1/leads/${l.id}/text`, { body: 'Hi {first_name}, when can {athlete} come in?' });
-  assert.equal(r.status, 200);
-  assert.equal(r.body.status, 'logged');
-  assert.match(r.body.note, /saved in API & integrations → Texts, not sent/);
-  assert.equal(r.body.text, 'Diamond Protocol: Hi Tara, when can Ty come in? Reply STOP to stop.');
-  assert.equal(db().get(`SELECT COUNT(*) AS n FROM texts WHERE phone = '+15125550120' AND kind = 'crm'`).n, 1);
-  assert.equal((await desk('POST', `/v1/leads/${l.id}/text`, { body: 'x'.repeat(481) })).status, 400, 'up to 480 characters');
-  // They reply, then text STOP (a pretend reply in test mode, owner only).
-  assert.equal((await desk('POST', '/v1/texts/simulate', { from: '5125550120', body: 'Tuesday works' })).status, 403);
-  await owner('PATCH', `/v1/leads/${l.id}`, { coach_id: coachId });
-  const before = outboxTo('coach@test.dev').length;
-  assert.equal((await owner('POST', '/v1/texts/simulate', { from: '5125550120', body: 'Tuesday works' })).status, 200);
-  const alert = outboxTo('coach@test.dev').slice(before).find((m) => m.subject === 'Text from Tara Text');
-  assert.ok(alert, 'the coach given the lead hears about the reply');
-  assert.match(alert.body, new RegExp(`Reply from their lead: https://app.example.org/#/leads/${l.id}`));
-  assert.ok(!outboxTo('coach2@test.dev').some((m) => m.subject === 'Text from Tara Text'), 'other coaches don\'t');
-  const t = (await coach('GET', `/v1/leads/${l.id}/timeline`)).body.data;
+test('texting was removed: no text routes, "OK to text" is ignored, and texts sent before still show on the timeline', async () => {
+  const l = await addLead(desk, { parent_name: 'Tara Text', email: 'tara@example.com', phone: '(512) 555-0120', athlete_name: 'Ty Text', texts_ok: true, texts_ok_source: 'Said yes on the phone' });
+  assert.equal(l.texts_ok, undefined, 'leads carry no text setting');
+  assert.equal(l.text_block, undefined);
+  assert.equal((await desk('POST', `/v1/leads/${l.id}/text`, { body: 'Hi' })).status, 404);
+  assert.equal((await owner('POST', '/v1/texts/simulate', { from: '5125550120', body: 'Tuesday works' })).status, 404);
+  assert.equal(db().get('SELECT texts_ok FROM leads WHERE id = ?', l.id).texts_ok, 0);
+  // A text from before the removal is history: it stays on the lead's timeline.
+  db().run(`INSERT INTO texts (id, direction, phone, kind, body, status, created_at) VALUES (?, 'in', '+15125550120', 'reply', 'Tuesday works', 'received', ?)`, newId('txt'), app.ctx.now());
+  const t = (await desk('GET', `/v1/leads/${l.id}/timeline`)).body.data;
   assert.ok(t.some((x) => x.kind === 'text_in' && x.body === 'Tuesday works'));
-  assert.ok(t.some((x) => x.kind === 'text' && x.by === 'Dee Desk'));
-  await owner('POST', '/v1/texts/simulate', { from: '(512) 555-0120', body: 'STOP' });
-  const stopped = (await desk('GET', `/v1/leads/${l.id}`)).body;
-  assert.deepEqual([stopped.texts_ok, stopped.texts_stopped], [false, true]);
-  assert.match((await desk('POST', `/v1/leads/${l.id}/text`, { body: 'Hi' })).body.error.message, /They texted STOP/);
-  assert.equal((await desk('PATCH', `/v1/leads/${l.id}`, { texts_ok: true, texts_ok_source: 'Asked again' })).status, 409, 'only START turns texts back on');
-  // A new phone number turns "OK to text" off: the OK was for the old number.
-  const l2 = await addLead(desk, { parent_name: 'Pia Phone', phone: '512-555-0121', texts_ok: true, texts_ok_source: 'At the front desk' });
-  assert.equal(l2.texts_ok, true);
-  assert.equal((await desk('PATCH', `/v1/leads/${l2.id}`, { phone: '512-555-0122' })).body.texts_ok, false);
-  assert.equal((await desk('POST', '/v1/leads', { parent_name: 'Abroad', phone: '+44 20 7946 0000', texts_ok: true, follow_up: false })).status, 400, 'texts only to US numbers');
+  // Text templates are gone from the list; only email templates are made.
+  assert.ok((await desk('GET', '/v1/message-templates')).body.data.every((x) => x.channel === 'email'));
+  assert.equal((await owner('POST', '/v1/message-templates', { channel: 'text', name: 'Hi', body: 'Hi' })).status, 400);
 });
 
-test('family contact history on the client profile: email and text parents (only those who turned texts on), notes, calls; payments for the owner only', async () => {
+test('family contact history on the client profile: email parents, notes, calls; payments for the owner only', async () => {
   const c = (await owner('POST', '/v1/clients', { name: 'Hal History', parent: { name: 'Hope History', email: 'hope@example.com', phone: '512-555-0130' } })).body;
-  const g = db().get('SELECT id FROM guardians WHERE family_id = ?', c.family.id);
-  const noText = await desk('POST', `/v1/clients/${c.id}/text`, { body: 'Hi' });
-  assert.equal(noText.status, 409);
-  assert.match(noText.body.error.message, /turned texts on/);
-  db().run(`UPDATE guardians SET sms_opt_in_at = ?, phone = '+15125550130' WHERE id = ?`, app.ctx.now(), g.id);
-  assert.equal((await desk('POST', `/v1/clients/${c.id}/text`, { body: 'Camp is Friday' })).body.status, 'logged');
-  assert.equal((await coach('POST', `/v1/clients/${c.id}/text`, { body: 'x' })).status, 403, 'coaches message families through coach messages');
+  assert.equal((await desk('POST', `/v1/clients/${c.id}/text`, { body: 'Hi' })).status, 404, 'no texting');
   assert.equal((await coach('POST', `/v1/clients/${c.id}/email`, { subject: 'x', body: 'x' })).status, 403);
   assert.equal((await desk('POST', `/v1/clients/${c.id}/email`, { subject: 'Camp', body: 'See you Friday' })).status, 200);
   assert.match(outboxTo('hope@example.com').at(-1).body, /Stop them: https:\/\/app\.example\.org\/u\//);
@@ -294,8 +265,8 @@ test('family contact history on the client profile: email and text parents (only
   db().run(`INSERT INTO invoices (id, subscription_id, client_id, amount_cents, status, period_start, period_end, paid_at, created_at) VALUES ('inv_h', 'sub_h', ?, 15000, 'paid', ?, ?, ?, ?)`, c.id, app.ctx.now(), app.ctx.now(), app.ctx.now(), app.ctx.now());
   const mine = (await owner('GET', `/v1/clients/${c.id}/timeline`)).body;
   assert.ok(mine.data.some((x) => x.kind === 'payment' && x.amount_cents === 15000));
-  assert.deepEqual(['email', 'text', 'call'].map((k) => mine.data.some((x) => x.kind === k)), [true, true, true]);
-  assert.equal(mine.recipients[0].text_block, null);
+  assert.deepEqual(['email', 'call'].map((k) => mine.data.some((x) => x.kind === k)), [true, true]);
+  assert.equal(mine.recipients[0].text_block, undefined);
   for (const who of [desk, coach]) {
     const t = (await who('GET', `/v1/clients/${c.id}/timeline`)).body;
     assert.ok(!t.data.some((x) => x.kind === 'payment'), 'no payments for staff');
@@ -339,26 +310,15 @@ test('a coach sees nothing of a lead that isn\'t theirs on any lead route', asyn
   assert.equal((await desk('PATCH', `/v1/leads/${l.id}`, { coach_id: coachId })).status, 403, 'only the owner gives a lead to a coach');
 });
 
-test('group messages: text or email, the leads group by stage, and who is left out and why', async () => {
-  await addLead(owner, { parent_name: 'Gus Group', phone: '512-555-0150', texts_ok: true, texts_ok_source: 'Asked at camp', athlete_age: 10 });
-  await addLead(owner, { parent_name: 'Gil NoText', phone: '512-555-0151', athlete_age: 10 });
-  const preview = (await owner('POST', '/v1/campaigns/preview', { channel: 'text', audience: { group: 'leads' } })).body;
-  assert.ok(preview.sample.includes('Gus Group'));
-  assert.ok(!preview.sample.includes('Gil NoText'));
-  assert.ok(preview.left_out.people.some((p) => p.name === 'Gil NoText' && p.reason === 'Hasn\'t said texts are OK'));
+test('group messages: email only, the leads group by stage, and who is left out and why', async () => {
+  await addLead(owner, { parent_name: 'Gus Group', phone: '512-555-0150', athlete_age: 10 });
+  assert.equal((await owner('POST', '/v1/campaigns/preview', { channel: 'text', audience: { group: 'leads' } })).status, 400, 'no group texts');
   const emails = (await owner('POST', '/v1/campaigns/preview', { channel: 'email', audience: { group: 'leads', stages: ['new', 'contacted', 'signed_up'] } })).body;
   assert.match(emails.description, /Families who asked about training \(new, contacted, signed up\)/);
   assert.ok(emails.left_out.people.some((p) => p.name === 'Emma Mail' && p.reason === 'Asked us to stop emailing'));
   assert.ok(emails.left_out.people.some((p) => p.name === 'Gus Group' && p.reason === 'No email'));
   assert.equal((await owner('POST', '/v1/campaigns/preview', { audience: { group: 'leads', stages: ['nope'] } })).status, 400);
-  const draft = (await owner('POST', '/v1/campaigns', { channel: 'text', body: 'Hi {first_name}, open gym Saturday at 10!', audience: { group: 'leads' } })).body;
-  assert.equal(draft.channel, 'text');
-  assert.equal((await owner('POST', `/v1/campaigns/${draft.id}/test`)).status, 400);
-  const sent = await owner('POST', `/v1/campaigns/${draft.id}/send`, { confirm_count: preview.count });
-  assert.equal(sent.status, 200, JSON.stringify(sent.body));
-  assert.equal(db().get(`SELECT body FROM texts WHERE phone = '+15125550150' AND kind = 'group'`).body, 'Diamond Protocol: Hi Gus, open gym Saturday at 10! Reply STOP to stop.');
-  assert.equal(db().get(`SELECT COUNT(*) AS n FROM texts WHERE phone = '+15125550151'`).n, 0, 'no text without their OK');
-  assert.equal(db().get(`SELECT COUNT(*) AS n FROM texts WHERE phone = '+15125550120' AND kind = 'group'`).n, 0, 'never after STOP');
+  assert.equal((await owner('POST', '/v1/campaigns', { channel: 'text', body: 'Hi', audience: { group: 'leads' } })).status, 400);
 });
 
 test('import: all or nothing with every problem by row and column, formulas refused, possible duplicates confirmed; export is formula-safe', async () => {
@@ -453,7 +413,7 @@ test('deleting a family removes its contact history, tasks and leads; the family
   assert.equal(db().get('SELECT COUNT(*) AS n FROM lesson_views WHERE client_id = ?', c.id).n, 0);
 });
 
-test('the public inquiry form is unchanged: honeypot, per-address and overall limits, no texts to a number that texted STOP', async () => {
+test('the public inquiry form is unchanged: honeypot, per-address and overall limits, no texts', async () => {
   resetRateLimits();
   const ask = async (body) => (await fetch(base + '/portal/api/public/inquiry', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).status;
   assert.equal(await ask({ parent_name: 'Bot', email: 'bot@example.com', website: 'spam' }), 200);
@@ -473,7 +433,7 @@ test('a lead\'s phone typed any way is stored one way, and the duplicate check m
   assert.equal(d.leads[0].id, id);
 });
 
-test('review fixes: a coach\'s lead page doesn\'t look up families or clients; a bad report date is a 400; a group text\'s link never adds an empty opt-out', async () => {
+test('review fixes: a coach\'s lead page doesn\'t look up families or clients; a bad report date is a 400; an old group text\'s link never adds an empty opt-out', async () => {
   // A coach can't search families and clients for duplicates, even by typing someone's phone on their own lead.
   const fam = await owner('POST', '/v1/clients', { name: 'Finn Private', parent: { name: 'Fay Private', email: 'fay.private@example.com', phone: '512-555-0177' } });
   assert.equal(fam.status, 201);

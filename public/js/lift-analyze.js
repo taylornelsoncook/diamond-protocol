@@ -99,7 +99,10 @@ export const MEASURES = {
   shoulder_tilt: { label: 'Shoulder tilt', unit: '°', view: 'front', margin: 3, about: 'The line through both shoulders against level.' },
   hip_shift: { label: 'Hips off the centre line', unit: 'cm', view: 'front', margin: 3, scaled: true, about: 'The middle of the hips against the middle of the feet, either side.' },
   knees_vs_feet: { label: 'Knees vs feet width', unit: 'cm', view: 'front', margin: 3, scaled: true, about: 'Each knee against its foot; − the knees inside the feet (caving in), + outside.' },
-  elbow_diff: { label: 'Elbow left vs right', unit: '°', view: 'front', margin: 8, about: 'How different the two elbows are.' }
+  elbow_diff: { label: 'Elbow left vs right', unit: '°', view: 'front', margin: 8, about: 'How different the two elbows are.' },
+  // Key moments (December 13): how low the hips got against the knees, and which way the hips shift.
+  hip_below_knee: { label: 'Hip below the knee', unit: 'cm', view: 'any', margin: 3, scaled: true, about: 'The hip crease against the top of the knee; + the hip below the knee (below parallel), − above it.' },
+  hip_shift_dir: { label: 'Hip shift, which way', unit: 'cm', view: 'front', margin: 3, scaled: true, about: 'The middle of the hips against the middle of the feet; + toward the right of the picture, − toward the left.' }
 };
 // The frame's measures for one view. s: the near side (side view); dir: the way they face; floorY and midX from the setup.
 function measureFrame(f, { view, s, dir, scale, floorY, midX, heelY }) {
@@ -118,10 +121,14 @@ function measureFrame(f, { view, s, dir, scale, floorY, midX, heelY }) {
     out.bar_shoulder = W && S && scale ? (W[0] - S[0]) * dir * scale * 100 : null;
     const heel = P('heel');
     out.heel = heel && heelY != null && scale ? Math.max(0, (heelY - heel[1]) * scale * 100) : null;
+    out.hip_below_knee = H && K && scale ? (H[1] - K[1]) * scale * 100 : null;
   } else {
     out.bar_tilt = tilt(f.wristL, f.wristR); out.shoulder_tilt = tilt(f.shoulderL, f.shoulderR);
     const hips = mid(f.hipL, f.hipR), feet = mid(f.ankleL, f.ankleR);
     out.hip_shift = hips && feet && scale ? Math.abs(hips[0] - feet[0]) * scale * 100 : null;
+    out.hip_shift_dir = hips && feet && scale ? (hips[0] - feet[0]) * scale * 100 : null;
+    const knees = mid(f.kneeL, f.kneeR);
+    out.hip_below_knee = hips && knees && scale ? (hips[1] - knees[1]) * scale * 100 : null;
     out.knees_vs_feet = f.kneeL && f.kneeR && f.ankleL && f.ankleR && scale ? ((Math.abs(f.kneeL[0] - f.kneeR[0]) - Math.abs(f.ankleL[0] - f.ankleR[0])) / 2) * scale * 100 : null;
     const eL = angleAt(f.elbowL, f.shoulderL, f.wristL), eR = angleAt(f.elbowR, f.shoulderR, f.wristR);
     out.elbow = eL != null && eR != null ? Math.min(eL, eR) : eL ?? eR;
@@ -185,7 +192,7 @@ export function findReps(t, y, { pattern = 'up_first', minTravel = 0.12 } = {}) 
 // The moments a lift's checks and phases refer to. far = the top (up_first) or the bottom (down_first).
 function momentsOf(rep, ctx) {
   const { t, y, m, spec, fps } = ctx;
-  const mo = { start: rep.start, end: rep.end };
+  const mo = { start: rep.start, end: rep.end, far: rep.far };
   const far = rep.far;
   if (spec.pattern === 'up_first') {
     mo.top = far;
@@ -200,6 +207,11 @@ function momentsOf(rep, ctx) {
     mo.bottom = far;
     mo.top = rep.start;
     mo.pre = rep.start;
+  }
+  // Halfway back from the far point (out of the hole on a squat): the first frame past the middle of the travel.
+  if (y[far] != null && y[rep.start] != null) {
+    const half = (y[far] + y[rep.start]) / 2;
+    for (let i = far; i <= rep.end; i++) if (y[i] != null && (spec.pattern === 'up_first' ? y[i] <= half : y[i] >= half)) { mo.mid_up = i; break; }
   }
   // Dip lifts (push press, jerks): the lowest hip in the second before the bar rises.
   if (spec.dip) {
@@ -278,6 +290,24 @@ export const REP_MEASURES = {
 
 // Everything measured from the frames: the view, the scale, every frame's measures (for the live readout), the reps
 // with their moments and values. frames: [{ t, p: fromLandmarks(...) }]. spec: the lift (services/lifts.js).
+// For the general analysis (an exercise with no lift of its own, track 'auto'): the point that travels furthest up
+// and down (the hands, the shoulders or the hips) counts the reps, and the rep goes up first when it starts near the
+// bottom of that travel.
+export function autoTrack(frames, view = 'side') {
+  const pts = frames.map((f) => f.p).filter(Boolean);
+  const s = nearSide(pts);
+  let best = null;
+  for (const track of ['hands', 'shoulders', 'hips']) {
+    const ys = pts.map((f) => trackY(f, track, view, s)).filter(Number.isFinite);
+    if (ys.length < 10) continue;
+    const lo = pct(ys, 0.05), hi = pct(ys, 0.95), size = pct(pts.map((f) => dist(f.nose, mid(f.ankleL, f.ankleR))), 0.9) || 1;
+    const travel = (hi - lo) / size;
+    if (!best || travel > best.travel) best = { track, travel, first: median(ys.slice(0, Math.max(3, Math.round(ys.length * 0.08)))), lo, hi };
+  }
+  if (!best) return { track: 'hips', pattern: 'down_first' };
+  // y grows downward: starting nearer the largest y (lowest on screen) means the rep goes up first
+  return { track: best.track, pattern: best.first > (best.lo + best.hi) / 2 ? 'up_first' : 'down_first' };
+}
 export function measureLift(frames, spec, { heightM = null, view: forceView = null } = {}) {
   const pts = frames.map((f) => f.p);
   const t = frames.map((f) => f.t);
@@ -285,6 +315,7 @@ export function measureLift(frames, spec, { heightM = null, view: forceView = nu
   if (seen.length < 15) return { ok: false, note: 'Nobody was found in enough frames. Film the whole body, well lit, the camera still.' };
   const cam = viewOf(pts);
   const view = forceView ?? cam.view;
+  if (spec.track === 'auto' || spec.pattern === 'auto') spec = { ...spec, ...autoTrack(frames, view) };
   const s = nearSide(pts), dir = facing(pts, s);
   const assumed = !(heightM > 0.8 && heightM < 2.4);
   const hM = assumed ? 1.7 : heightM;
@@ -300,7 +331,18 @@ export function measureLift(frames, spec, { heightM = null, view: forceView = nu
   const half = Math.max(1, Math.round(fps * 0.05));
   const y = smooth(pts.map((f) => { const ty = trackY(f, spec.track ?? 'hands', view, s); return ty == null || floorY == null || !scale ? null : (floorY - ty) * scale; }), half);
   const vel = y.map((_, i) => (i > 0 && i < y.length - 1 && y[i + 1] != null && y[i - 1] != null ? (y[i + 1] - y[i - 1]) / (t[i + 1] - t[i - 1]) : null));
-  const { reps: found, lo, hi } = findReps(t, y, { pattern: spec.pattern, minTravel: spec.min_travel ?? 0.12 });
+  let { reps: found, lo, hi } = findReps(t, y, { pattern: spec.pattern, minTravel: spec.min_travel ?? 0.12 });
+  // The general analysis on a clip with no clear reps (a jump, a throw, a hold): the whole clip is one rep, its far
+  // point where the tracked point is furthest from where it started.
+  if (!found.length && spec.generic) {
+    const idx = y.map((v, i) => (v == null ? null : i)).filter((i) => i != null);
+    if (idx.length >= 10) {
+      const a = idx[0], b = idx[idx.length - 1];
+      const far = idx.reduce((k, i) => (Math.abs(y[i] - y[a]) > Math.abs(y[k] - y[a]) ? i : k), a);
+      if (far > a && far < b) found = [{ start: a, far, end: b }];
+      lo = lo ?? Math.min(...idx.map((i) => y[i])); hi = hi ?? Math.max(...idx.map((i) => y[i]));
+    }
+  }
   const ctx = { t, y, m, spec, fps, lo, hi, kneeH };
   const reps = found.map((r, idx) => {
     const rep = { n: idx + 1, start: r.start, far: r.far, end: r.end, values: {} };
@@ -321,6 +363,7 @@ export function measureLift(frames, spec, { heightM = null, view: forceView = nu
     for (const c of spec.checks) if (!(c.measure in REP_MEASURES) && (c.view === view || c.view === 'any')) rep.values[c.key] = valueOf(c, rep, mo, ctx);
     for (const [k, v] of Object.entries(rep.values)) rep.values[k] = v == null || !Number.isFinite(v) ? null : round(v, Math.abs(v) < 10 ? 2 : 1);
     rep.moments = Object.fromEntries(Object.entries(mo).filter(([, i]) => i != null).map(([k, i]) => [k, round(t[i], 3)]));
+    rep.idx = Object.fromEntries(Object.entries(mo).filter(([, i]) => i != null));
     return rep;
   });
   // Speed lost through the set: each rep's peak speed against the best rep before it (Sánchez-Medina & González-Badillo 2011).
@@ -330,7 +373,8 @@ export function measureLift(frames, spec, { heightM = null, view: forceView = nu
   return {
     ok: true, view, camera: cam, side: s === 'L' ? 'left' : 'right', facing: dir, fps: round(fps, 1), frames: t.length, seen: seen.length, duration_s: round(t[t.length - 1] - t[0], 2),
     scale_mpp: scale, height_m: hM, height_assumed: assumed, travel: { low: round(lo, 3), high: round(hi, 3) },
-    reps, series: { t, bar: y, vel, m },
+    track: spec.track, pattern: spec.pattern,
+    reps, series: { t, bar: y, vel, m, p: pts },
     note: reps.length ? null : `No reps found: the ${spec.track === 'shoulders' ? 'shoulders' : spec.track === 'hips' ? 'hips' : 'bar'} didn't travel far enough. Film the whole set with the whole body in frame.`
   };
 }
@@ -515,12 +559,64 @@ export function phaseAt(spec, measured, i) {
   }
   return null;
 }
-// What gets saved: the reps' values and moments and a light series for the graph (no body points, no picture).
-export function toSave(measured, { points = 240 } = {}) {
+// ---------- Key moments ----------
+// The joints drawn on a key moment (owner's ask: "ankles, knees, hips, shoulders, elbows, wrists, head").
+export const JOINT_KEYS = ['nose', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'wristL', 'wristR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR', 'heelL', 'heelR', 'toeL', 'toeR'];
+// A value in plain words for the picture's caption.
+export function momentText(key, x) {
+  if (x == null) return null;
+  const r = (v, d = 0) => round(Math.abs(v), d);
+  switch (key) {
+    case 'hip_below_knee': return x >= 0 ? `hip ${r(x, 1)} cm below the knee: below parallel` : `hip ${r(x, 1)} cm above the knee: above parallel`;
+    case 'thigh': return Math.abs(x) < 3 ? 'thigh about parallel to the floor' : x > 0 ? `thigh ${r(x)}° above parallel` : `thigh ${r(x)}° below parallel`;
+    case 'hip_shift': return x < 1.5 ? 'hips centred over the feet' : `hips ${r(x, 1)} cm off the centre line`;
+    case 'hip_shift_dir': return Math.abs(x) < 1.5 ? 'hips centred' : `hips shifted ${r(x, 1)} cm toward the ${x > 0 ? 'right' : 'left'} of the picture`;
+    case 'knees_vs_feet': return x < -1.5 ? `knees ${r(x, 1)} cm inside the feet (caving in)` : x > 1.5 ? `knees ${r(x, 1)} cm outside the feet` : 'knees in line with the feet';
+    case 'heel': return x < 1 ? 'heels flat' : `heels ${r(x, 1)} cm off the floor`;
+    case 'torso': return `torso ${r(x)}° ${x >= 0 ? 'forward' : 'back'} from vertical`;
+    case 'shin': return `shin ${r(x)}° ${x >= 0 ? 'forward' : 'back'} from vertical`;
+    case 'knee': return `knee ${r(x)}°`;
+    case 'hip': return `hip ${r(x)}°`;
+    case 'elbow': return `elbow ${r(x)}°${x >= 168 ? ', locked' : ''}`;
+    case 'bar_midfoot': return Math.abs(x) < 2 ? 'bar over the midfoot' : `bar ${r(x, 1)} cm ${x > 0 ? 'toward the toes' : 'toward the heels'}`;
+    default: { const m = MEASURES[key]; return m ? `${m.label.toLowerCase()} ${m.unit === '°' ? `${r(x)}°` : `${round(x, 1)} ${m.unit}`}` : null; }
+  }
+}
+// Every rep's key moments for the lift (spec.moments, from services/lifts.js): the frame, the measures for this view
+// (median of the frame and its neighbours) rated against the lift's check at that moment where there is one, what the
+// other view would add, and the body points for the picture. measured: measureLift's answer (series.p kept).
+export function keyMomentsOf(spec, measured) {
+  const view = measured.view;
+  const out = [];
+  for (const rep of measured.reps ?? []) {
+    for (const km of spec.moments ?? []) {
+      const i = rep.idx?.[km.at];
+      if (i == null) continue;
+      const keys = [...new Set([...(view === 'side' ? km.side : km.front), ...(view === 'front' && km.front.includes('hip_shift') ? ['hip_shift_dir'] : [])])];
+      const values = keys.map((key) => {
+        const xs = [];
+        for (let j = Math.max(0, i - 1); j <= Math.min(measured.series.m.length - 1, i + 1); j++) if (Number.isFinite(measured.series.m[j]?.[key])) xs.push(measured.series.m[j][key]);
+        const value = xs.length ? round(median(xs), MEASURES[key]?.unit === '°' ? 0 : 1) : null;
+        const check = (spec.checks ?? []).find((c) => c.measure === key && c.at === km.at && c.kind !== 'info');
+        const rated = check && value != null ? rate(value, check, measured.height_assumed ? 0.12 : 0.05) : null;
+        return { key, label: MEASURES[key]?.label ?? key, unit: MEASURES[key]?.unit ?? '', value, text: momentText(key, value), rating: rated?.rating ?? (value == null ? 'not_measured' : 'info'), norm: check?.norm ?? null };
+      }).filter((x) => x.value != null);
+      const other = (view === 'side' ? km.front : km.side).filter((k) => !keys.includes(k)).map((k) => MEASURES[k]?.label ?? k);
+      out.push({ rep: rep.n, key: km.key, label: km.label, about: km.about, at: km.at, i, t: measured.series.t[i], values, needs_other_view: [...new Set(other)], other_view: view === 'side' ? 'front' : 'side', points: measured.series.p?.[i] ?? null });
+    }
+  }
+  return out;
+}
+// What gets saved: the reps' values and moments and a light series for the graph (no picture, no video). With key
+// moments, each moment's numbers and the joints at that one frame (as fractions of the picture), so the saved
+// analysis can draw the stick figure again; never a photo.
+export function toSave(measured, { points = 240, moments = null, size = null } = {}) {
   const { t, bar } = measured.series;
   const step = Math.max(1, Math.ceil(t.length / points));
   const graph = [];
   for (let i = 0; i < t.length; i += step) graph.push([round(t[i], 3), round(bar[i], 3)]);
+  const norm = (p) => (p && size?.w && size?.h ? Object.fromEntries(JOINT_KEYS.filter((k) => p[k]).map((k) => [k, [round(p[k][0] / size.w, 3), round(p[k][1] / size.h, 3)]])) : null);
   return { view: measured.view, camera: measured.camera, side: measured.side, fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s,
-    height_m: measured.height_m, height_assumed: measured.height_assumed, reps: measured.reps.map((r) => ({ n: r.n, values: r.values, moments: r.moments })), graph };
+    height_m: measured.height_m, height_assumed: measured.height_assumed, reps: measured.reps.map((r) => ({ n: r.n, values: r.values, moments: r.moments })), graph,
+    ...(moments ? { aspect: size?.w && size?.h ? round(size.w / size.h, 3) : null, key_moments: moments.slice(0, 40).map((k) => ({ rep: k.rep, key: k.key, label: k.label, t: round(k.t, 3), values: Object.fromEntries(k.values.map((x) => [x.key, x.value])), points: norm(k.points) })) } : {}) };
 }

@@ -14,6 +14,7 @@ import { emit } from './events.js';
 import { sendMessage } from './engage.js';
 import { report, MEASURES, REP_MEASURES } from '../../public/js/lift-analyze.js';
 import * as programs from './programs.js';
+import { KINDS as SPRINT_KINDS, POSITIONS as SPRINT_POSITIONS } from './sprint.js';
 
 // ---------- Sources ----------
 export const SOURCES = {
@@ -219,8 +220,98 @@ const LIFTS = [
       c('hip_swing', 'Swing', 'hip', { over: 'rep', agg: 'range' }, [0, 15], [0, 25], { fault: 'The hips swing to help the pull.', cue: ['Legs still', 'Squeeze the glutes and keep the legs together.'], works: 'No swing.', norm: 'under 15° of hip movement' }),
       lowering(1, 2.5, 0.6, 3.5), velocityDrop()], sources: ['nsca'] })
 ];
-export const LIFT_KEYS = LIFTS.map((l) => l.key);
-const byKey = new Map(LIFTS.map((l) => [l.key, l]));
+// ---------- Key moments (owner's ask, December 13: "screenshot key moments of each exercise ... in a back squat, the
+// bottom of the squat, with how low they got as well as hip shift and any other biomechanical markers") ----------
+// Each lift names the moments of a rep worth a picture: when (a moment lift-analyze.js finds: start, bottom, top,
+// mid_up, dip_bottom, knee_pass, extension, catch, far), what to measure there from the side and from the front (a
+// side-on clip can't see a hip shift and a face-on clip can't see depth well, so each list says which view it needs),
+// and what it shows. The page grabs the video frame at each moment of each rep with the joints and numbers drawn on it.
+const KM = (key, label, at, side, front, about) => ({ key, label, at, side, front, about });
+const FRONT_LOW = ['hip_shift', 'knees_vs_feet', 'shoulder_tilt'];
+function keyMoments(l) {
+  const f = l.family;
+  if (f === 'squat') return [
+    KM('setup', 'Standing at the start', 'start', ['knee', 'hip', 'torso', 'bar_midfoot'], ['knees_vs_feet', 'hip_shift', 'shoulder_tilt'], 'The stance and brace before the rep.'),
+    KM('bottom', 'The bottom', 'bottom', ['hip_below_knee', 'thigh', 'knee', 'hip', 'torso', 'shin', 'heel', 'bar_midfoot', ...(l.key === 'overhead_squat' ? ['elbow', 'arm'] : [])], [...FRONT_LOW, 'elbow_diff'], 'How deep: the hip against the knee, and what the back, shins and heels do there.'),
+    KM('drive', 'Halfway up', 'mid_up', ['torso', 'hip', 'knee', 'bar_midfoot'], ['knees_vs_feet', 'hip_shift'], 'Out of the hole: the chest and hips should rise together.')];
+  if (f === 'lunge') return [
+    KM('bottom', 'The bottom', 'bottom', ['knee', 'shin', 'torso', 'hip_below_knee'], ['knees_vs_feet', 'hip_shift', 'shoulder_tilt'], 'The front knee, the shin and a tall torso at the lowest point.'),
+    KM('drive', 'Halfway up', 'mid_up', ['knee', 'torso'], ['knees_vs_feet', 'hip_shift'], 'Driving up through the front foot.')];
+  if (f === 'deadlift') return [
+    KM('setup', 'Set-up off the floor', 'start', ['torso', 'hip', 'knee', 'shin', 'bar_midfoot'], ['knees_vs_feet', 'hip_shift', 'bar_tilt'], 'The back angle, the bar over the midfoot and the shins.'),
+    KM('knee', 'Bar past the knee', 'knee_pass', ['torso', 'bar_midfoot', 'knee', 'hip'], ['hip_shift', 'knees_vs_feet', 'bar_tilt'], 'Did the hips and shoulders rise together off the floor?'),
+    KM('lockout', 'Lockout', 'top', ['hip', 'knee', 'torso'], ['hip_shift', 'shoulder_tilt', 'bar_tilt'], 'Standing tall without leaning back.')];
+  if (l.key === 'rdl') return [
+    KM('bottom', 'The bottom of the hinge', 'bottom', ['hip', 'knee', 'shin', 'torso', 'bar_midfoot'], ['hip_shift', 'shoulder_tilt'], 'Hips back, shins near vertical, the bar on the legs.'),
+    KM('lockout', 'Back to standing', 'end', ['hip', 'knee', 'torso'], ['hip_shift'], 'Hips through to finish.')];
+  if (l.key === 'hip_thrust') return [
+    KM('bottom', 'The bottom', 'start', ['hip', 'knee', 'shin'], ['hip_shift'], 'Where the rep starts.'),
+    KM('top', 'The top', 'top', ['hip', 'shin', 'knee', 'torso'], ['hip_shift', 'knees_vs_feet'], 'Hips to level and shins vertical.')];
+  if (f === 'snatch' || f === 'clean') return [
+    ...(l.key.startsWith('hang') ? [] : [KM('setup', 'Set-up off the floor', 'start', ['torso', 'hip', 'knee', 'shin', 'bar_midfoot'], ['knees_vs_feet', 'bar_tilt'], 'The back angle and the bar over the midfoot.')]),
+    KM('knee', 'Bar past the knee', 'knee_pass', ['torso', 'bar_midfoot', 'knee'], ['bar_tilt', 'hip_shift'], 'The end of the first pull.'),
+    KM('extension', 'Full extension', 'extension', ['hip', 'knee', 'torso', 'bar_midfoot'], ['bar_tilt', 'hip_shift'], 'Hips and knees finished before pulling under.'),
+    KM('catch', 'The catch', 'catch', ['thigh', 'hip_below_knee', 'torso', 'knee', ...(f === 'snatch' ? ['elbow', 'arm'] : ['forearm'])], ['hip_shift', 'knees_vs_feet', 'bar_tilt', 'elbow_diff'], 'How deep, how upright and, overhead, how locked.')];
+  if (f === 'press_overhead' || f === 'jerk') return [
+    ...(l.key === 'strict_press' ? [KM('rack', 'In the rack', 'start', ['forearm', 'elbow', 'torso', 'knee'], ['shoulder_tilt', 'elbow_diff'], 'Elbows under the bar before the press.')]
+      : [KM('dip', 'Bottom of the dip', 'dip_bottom', ['knee', 'torso', 'heel', 'shin'], ['hip_shift', 'knees_vs_feet', 'shoulder_tilt'], 'Straight down, heels flat, torso upright.')]),
+    KM('lockout', 'Lockout overhead', 'top', ['elbow', 'arm', 'bar_midfoot', 'torso', 'knee'], ['bar_tilt', 'elbow_diff', 'shoulder_tilt'], 'Arms locked and the bar stacked over the midfoot.')];
+  if (f === 'bench') return [
+    KM('touch', 'The touch', 'bottom', ['forearm', 'elbow'], ['bar_tilt', 'elbow_diff'], 'Wrists over elbows at the chest.'),
+    KM('lockout', 'Lockout', 'end', ['elbow'], ['bar_tilt', 'elbow_diff'], 'Both arms straight together.')];
+  if (f === 'row') return [
+    KM('start', 'Hinged over, arms long', 'start', ['torso', 'knee', 'hip'], ['shoulder_tilt'], 'The hinge angle the row is done from.'),
+    KM('top', 'Bar to the body', 'top', ['torso', 'elbow'], ['shoulder_tilt', 'elbow_diff'], 'The torso still at the top.')];
+  if (f === 'pullup') return [
+    KM('hang', 'Full hang', 'start', ['elbow', 'hip'], ['shoulder_tilt', 'elbow_diff'], 'Straight arms at the bottom.'),
+    KM('top', 'The top', 'top', ['elbow', 'hip', 'torso'], ['shoulder_tilt', 'elbow_diff'], 'How high the pull went.')];
+  // any other exercise (the general analysis): the start, the far point and the finish
+  return [
+    KM('start', 'The start', 'start', ['knee', 'hip', 'torso', 'elbow'], ['hip_shift', 'knees_vs_feet', 'shoulder_tilt'], 'The position the rep starts from.'),
+    KM('far', 'The far point', 'far', ['hip_below_knee', 'knee', 'hip', 'torso', 'shin', 'elbow', 'thigh'], ['hip_shift', 'knees_vs_feet', 'shoulder_tilt', 'elbow_diff'], 'The deepest or highest point of the movement.'),
+    KM('finish', 'The finish', 'end', ['knee', 'hip', 'torso'], ['hip_shift', 'shoulder_tilt'], 'Where the rep ends.')];
+}
+for (const l of LIFTS) l.moments = keyMoments(l);
+
+// ---------- Any other exercise in the library (the general analysis) ----------
+// An exercise with no lift of its own here is still analysed: the joints are tracked and measured at its start, far
+// point and finish, and nothing is graded (no researched norm), said plainly on the report. Which point counts the reps
+// (hands, shoulders or hips) and which way the rep goes are worked out from the video (track: 'auto').
+const info = (key, label, measure, at) => c(key, label, measure, { at }, [null, null], null, { kind: 'info', works: `${label}, measured.` });
+const GENERIC_ABOUT = { squat: 'a squat pattern', lunge: 'a lunge or single-leg pattern', hinge: 'a hinge', push: 'a push', pull: 'a pull', jump: 'a jump or throw', other: 'the movement' };
+export const GENERIC = Object.entries(GENERIC_ABOUT).map(([mv, words]) => ({
+  key: `move_${mv}`, name: `Any ${mv === 'other' ? 'other movement' : `${mv} movement`}`, group: 'General', family: 'general', generic: true, movement: mv, muscles: [], equipment: [],
+  track: 'auto', pattern: 'auto', min_travel: 0.08, phases: [P('down', 'into it', 'start', 'far', 'From the start to the far point.'), P('up', 'out of it', 'far', 'end', 'Back from the far point.')],
+  views: ['side', 'front'], best_view: 'side', film: FILM.side,
+  about: `Tracked and measured as ${words}: the joint angles and positions at the start, the far point and the finish. Not graded: there's no researched norm for this exercise in the lift library yet, so the numbers are for you and your coach to compare over time.`,
+  setup: 'Whatever the exercise asks.', look: ['The same position rep to rep', 'Knees over the toes from the front', 'Hips level from the front'], faults: [], cues: [],
+  live: ['knee', 'hip', 'torso', 'elbow', 'knees_vs_feet', 'hip_shift'],
+  checks: [info('far_knee', 'Knee at the far point', 'knee', 'far'), info('far_hip', 'Hip at the far point', 'hip', 'far'), info('far_torso', 'Torso at the far point', 'torso', 'far'), info('far_depth', 'Hip below the knee at the far point', 'hip_below_knee', 'far'),
+    info('far_shift', 'Hips off the centre line at the far point', 'hip_shift', 'far'), info('far_knees', 'Knees vs feet at the far point', 'knees_vs_feet', 'far')],
+  sources: [], moments: keyMoments({ family: 'general', key: `move_${mv}` })
+}));
+const GENERIC_FOR = { squat: 'move_squat', lunge: 'move_lunge', hinge: 'move_hinge', push: 'move_push', pull: 'move_pull', jump: 'move_jump', throw: 'move_jump' };
+// An exercise library name to the lift that grades it: the same name, then the words that name a lift here (most
+// specific first), else the general analysis for its movement tag.
+const NAME_RULES = [
+  [/hang power snatch/, 'hang_power_snatch'], [/hang snatch/, 'hang_snatch'], [/power snatch/, 'power_snatch'], [/snatch/, 'snatch'],
+  [/hang power clean/, 'hang_power_clean'], [/hang clean/, 'hang_clean'], [/power clean/, 'power_clean'], [/\bclean\b/, 'clean'],
+  [/push press/, 'push_press'], [/push jerk/, 'push_jerk'], [/split jerk|\bjerk\b/, 'split_jerk'], [/overhead squat/, 'overhead_squat'], [/front squat/, 'front_squat'], [/goblet/, 'goblet_squat'],
+  [/split squat|lunge|bulgarian|step up/, 'split_squat'], [/back squat|^squat$|barbell squat|box squat/, 'back_squat'],
+  [/romanian|\brdl\b|stiff leg/, 'rdl'], [/sumo/, 'sumo_deadlift'], [/trap bar|hex bar/, 'trap_bar_deadlift'], [/deadlift/, 'deadlift'], [/hip thrust|glute bridge/, 'hip_thrust'],
+  [/strict press|overhead press|military press|shoulder press/, 'strict_press'], [/bench press/, 'bench_press'], [/\brow\b/, 'bent_over_row'], [/pull ?up|chin ?up/, 'pull_up']
+];
+export function analysisFor(name, movement) {
+  const n = norm(name);
+  const same = LIFTS.find((l) => norm(l.name) === n);
+  if (same) return { lift: same.key, match: 'same' };
+  const rule = NAME_RULES.find(([re]) => re.test(n));
+  if (rule) return { lift: rule[1], match: 'name' };
+  return { lift: GENERIC_FOR[movement] ?? 'move_other', match: 'general' };
+}
+
+export const LIFT_KEYS = [...LIFTS, ...GENERIC].map((l) => l.key);
+const byKey = new Map([...LIFTS, ...GENERIC].map((l) => [l.key, l]));
 
 // ---------- The owner's numbers ----------
 const saved = (ctx) => { try { return JSON.parse(ctx.db.get(`SELECT value FROM settings WHERE key = 'lift_references'`)?.value ?? '{}') ?? {}; } catch { return {}; } };
@@ -242,6 +333,13 @@ export function library(ctx) {
       const s = specFor(ctx, l.key, refs);
       return { ...s, exercise_id: names.get(norm(l.name)) ?? null, checks: s.checks.map((ch) => ({ ...ch, unit: unitOf(ch), measure_label: MEASURES[ch.measure]?.label ?? REP_MEASURES[ch.measure]?.label ?? ch.measure })) };
     }),
+    general: GENERIC.map((l) => ({ ...l, checks: l.checks.map((ch) => ({ ...ch, unit: unitOf(ch), measure_label: MEASURES[ch.measure]?.label ?? ch.measure })) })),
+    // Mobile Coach's drop-down (owner's ask, December 13: "choose their exercise from all the ones we have in the
+    // library including the sprint analysis"): every exercise with the lift that grades it, and the sprint tests.
+    exercises: ctx.db.all(`SELECT e.id, e.name, e.category, e.movement, e.instructions, e.video_url, e.poster_url, q.transcript AS cue_words, q.audio IS NOT NULL AS cue_audio
+      FROM exercises e LEFT JOIN exercise_cues q ON q.exercise_id = e.id ORDER BY e.name COLLATE NOCASE`).map((e) => ({ id: e.id, name: e.name, category: e.category ?? null, movement: e.movement ?? null,
+      instructions: e.instructions ? String(e.instructions).slice(0, 800) : null, video_url: e.video_url ?? null, poster_url: e.poster_url ?? null, cue_words: e.cue_words ?? null, cue_audio: !!e.cue_audio, analysis: analysisFor(e.name, e.movement) })),
+    sprints: Object.entries(SPRINT_KINDS).map(([key, k]) => ({ key, label: k.label, tip: k.tip, positions: [...k.positions, ...(k.finish ? [] : [])].map((p) => ({ key: p, label: SPRINT_POSITIONS[p].label, hint: SPRINT_POSITIONS[p].hint, look: SPRINT_POSITIONS[p].look, fault: SPRINT_POSITIONS[p].fault, cue: SPRINT_POSITIONS[p].cue })) })),
     groups: [...new Set(LIFTS.map((l) => l.group))],
     measures: MEASURES, rep_measures: REP_MEASURES, sources: SOURCES,
     customized: Object.keys(refs).length > 0,
@@ -307,7 +405,15 @@ function cleanMeasured(spec, body) {
     moments: Object.fromEntries(Object.entries(r?.moments ?? {}).filter(([k]) => /^[a-z_]{1,20}$/.test(k)).map(([k, x]) => [k, num(x)]).filter(([, x]) => x !== null)) }));
   const graph = Array.isArray(m.graph) ? m.graph.slice(0, 400).map((p) => (Array.isArray(p) ? [num(p[0]), num(p[1])] : null)).filter((p) => p && p[0] !== null) : [];
   const height = num(m.height_m);
-  return { view, reps, graph, fps: num(m.fps), frames: num(m.frames), seen: num(m.seen), duration_s: num(m.duration_s), height_m: height && height > 0.8 && height < 2.4 ? height : 1.7, height_assumed: !!m.height_assumed || !(height > 0.8 && height < 2.4),
+  // Key moments (December 13): each moment's numbers and the joints at that one frame as fractions of the picture.
+  const JOINTS = /^(nose|(shoulder|elbow|wrist|hip|knee|ankle|heel|toe)[LR])$/;
+  const unit = (x) => { const n = num(x); return n !== null && n >= -0.5 && n <= 1.5 ? n : null; };
+  const keyMoments = Array.isArray(m.key_moments) ? m.key_moments.slice(0, 40).map((k) => ({
+    rep: Math.max(1, Math.min(MAX_REPS, Math.round(num(k?.rep) ?? 1))), key: /^[a-z_]{1,20}$/.test(k?.key ?? '') ? k.key : 'moment', label: String(k?.label ?? '').slice(0, 60), t: num(k?.t),
+    values: Object.fromEntries(Object.entries(k?.values ?? {}).filter(([x]) => x in MEASURES).map(([x, y]) => [x, num(y)]).filter(([, y]) => y !== null)),
+    points: k?.points && typeof k.points === 'object' ? Object.fromEntries(Object.entries(k.points).filter(([x, p]) => JOINTS.test(x) && Array.isArray(p)).map(([x, p]) => [x, [unit(p[0]), unit(p[1])]]).filter(([, p]) => p[0] !== null && p[1] !== null)) : null })) : null;
+  const aspect = num(m.aspect);
+  return { ...(keyMoments ? { key_moments: keyMoments, aspect: aspect && aspect > 0.2 && aspect < 5 ? aspect : null } : {}), view, reps, graph, fps: num(m.fps), frames: num(m.frames), seen: num(m.seen), duration_s: num(m.duration_s), height_m: height && height > 0.8 && height < 2.4 ? height : 1.7, height_assumed: !!m.height_assumed || !(height > 0.8 && height < 2.4),
     camera: m.camera && typeof m.camera === 'object' ? { view: m.camera.view === 'front' ? 'front' : 'side', ratio: num(m.camera.ratio), angled: !!m.camera.angled } : null, side: m.side === 'right' ? 'right' : 'left' };
 }
 const SELECT = `SELECT a.*, c.name AS client_name, c.athlete_id, c.family_id FROM lift_analyses a JOIN clients c ON c.id = a.client_id`;
@@ -316,16 +422,23 @@ function shape(ctx, row, { full = true, refs = saved(ctx) } = {}) {
   const spec = specFor(ctx, row.lift, refs);
   const measured = parse(row.measured) ?? { reps: [] };
   const rep = spec ? report(spec, measured, { sources: SOURCES }) : null;
-  const base = { id: row.id, client_id: row.client_id, client_name: row.client_name, athlete_id: row.athlete_id, lift: row.lift, lift_name: spec?.name ?? row.lift, guessed: row.guessed, view: row.view,
+  const ex = measured.exercise ?? null;
+  const base = { id: row.id, client_id: row.client_id, client_name: row.client_name, athlete_id: row.athlete_id, lift: row.lift, lift_name: ex?.name ?? spec?.name ?? row.lift, exercise: ex, analysed_as: spec?.name ?? row.lift, general: !!spec?.generic, guessed: row.guessed, view: row.view,
     reps: rep?.reps.length ?? 0, average: rep?.average ?? null, scores: rep?.tiles.scores ?? [], fix: rep?.tiles.fix ?? 0, borderline: rep?.tiles.borderline ?? 0, mean_v: rep?.tiles.mean_v ?? null,
     title: row.title, note: row.note, by_kind: row.by_kind, by_name: row.by_name, review_note: row.review_note, reviewed_by_name: row.reviewed_by_name, reviewed_at: row.reviewed_at, seen_at: row.seen_at, created_at: row.created_at };
-  return full ? { ...base, report: rep, measured: { view: measured.view, camera: measured.camera, fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s, height_m: measured.height_m, height_assumed: measured.height_assumed, graph: measured.graph ?? [], reps: measured.reps } } : base;
+  return full ? { ...base, report: rep, measured: { view: measured.view, camera: measured.camera, fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s, height_m: measured.height_m, height_assumed: measured.height_assumed, graph: measured.graph ?? [], reps: measured.reps, key_moments: measured.key_moments ?? [], aspect: measured.aspect ?? null }, moments: spec?.moments ?? [] } : base;
 }
 export function save(ctx, client, body = {}, by) {
   if (client.archived_at) throw conflict('This profile is archived, so analyses can\'t be added to it.');
   const lift = v.oneOf(body.lift, 'lift', LIFT_KEYS);
   const spec = specFor(ctx, lift);
   const measured = cleanMeasured(spec, body);
+  // The exercise from the library it was filmed as (Mobile Coach's drop-down), kept with the numbers: no schema change.
+  if (body.exercise_id) {
+    const e = ctx.db.get('SELECT id, name FROM exercises WHERE id = ?', String(body.exercise_id));
+    if (!e) throw badRequest('exercise_id isn\'t in the exercise library.');
+    measured.exercise = { id: e.id, name: e.name };
+  }
   const id = newId('lfa');
   ctx.db.run(`INSERT INTO lift_analyses (id, client_id, lift, guessed, view, measured, title, note, by_kind, by_user, by_name, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     id, client.id, lift, v.str(body.guessed, 'guessed', { max: 40, optional: true }), measured.view, JSON.stringify(measured),

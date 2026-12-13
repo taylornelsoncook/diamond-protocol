@@ -109,7 +109,7 @@ function show(tab, anchor = null) {
     return;
   }
   if (tab === 'sprint') {   // sprint reps sent to the coach and the analysis they send back (sprint-ui.js)
-    fill(view, tabHead('Sprint'), where);
+    fill(view, tabHead('Mobile Coach'), where);
     athleteSprint(where, { api });
     return;
   }

@@ -233,7 +233,7 @@ export const routes = [
   ['DELETE', '/v1/sprint-clips/:id/marks', 'session', 'Sprint', 'Clear a marked position: step, position.', (ctx, r) => sprint.clearMark(ctx, r.params.id, r.body)],
   ['PUT', '/v1/sprint-clips/:id/auto', 'session', 'Sprint', 'Save the app\'s suggested marks (found in the browser by the pose model): marks [{ step, position, t, points }], steps, direction, video_w, video_h, note. They never replace a mark a person placed or confirmed.', (ctx, r) => sprint.applyAuto(ctx, r.params.id, r.body)],
   ['POST', '/v1/sprint-clips/:id/confirm', 'session', 'Sprint', 'Looks right: the suggested marks become yours (all of them, or step and position for one).', (ctx, r) => sprint.confirmAuto(ctx, r.params.id, r.body, r.user)],
-  ['POST', '/v1/sprint-clips/:id/review', 'session', 'Sprint', 'Send the analysis to the athlete with a note: it shows in their app\'s Sprint tab and the note goes as a coach message.', (ctx, r) => sprint.review(ctx, r.params.id, r.body, r.user)],
+  ['POST', '/v1/sprint-clips/:id/review', 'session', 'Sprint', 'Send the analysis to the athlete with a note: it shows in their app\'s Mobile Coach tab and the note goes as a coach message.', (ctx, r) => sprint.review(ctx, r.params.id, r.body, r.user)],
   ['DELETE', '/v1/sprint-clips/:id', 'session', 'Sprint', 'Remove a sprint clip and its analysis.', (ctx, r) => sprint.remove(ctx, r.params.id)],
   // Lift analysis (services/lifts.js): the lift library with its sourced checks, and analyses read from a video on the
   // phone or computer (only the numbers are sent, never the video). Owners and coaches; front desk has no part.

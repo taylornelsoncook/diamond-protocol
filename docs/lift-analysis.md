@@ -46,7 +46,7 @@ Every check names its source; "published" means a study measured it, "coaching" 
 - **Joint angles seen side-on (hips, knees): medium-high.** About 3 to 6° against marker systems (Bini 2024, with the heavy model; we run the full model, so expect a little more).
 - **Arms, front views, fast movement (the turnover of a snatch or clean): medium-low.** Hands blur and the model can swap left and right (Menychtas 2023).
 - **Bar speed and distances: medium.** Only as good as the height scale and the wrists standing in for the bar; good for comparing reps and days for the same athlete, not for comparing with a linear transducer.
-- **The bands: mostly coaching estimates.** Few studies give a pass/fail line for youth athletes. The owner should check and change them (Sprint → Lift library).
+- **The bands: mostly coaching estimates.** Few studies give a pass/fail line for youth athletes. The owner should check and change them (Mobile Coach → Lift library).
 - **Not measured:** the spine's curve (rounding of the lower back) and the bar itself (we follow the wrists). A coach still watches for those.
 
 ## Things for the owner and the lawyer

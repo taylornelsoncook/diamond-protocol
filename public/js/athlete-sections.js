@@ -6,7 +6,7 @@
 // a parent's (an athlete signed in alone never sees money, cards or the waiver).
 export const ATHLETE_APP = 'Diamond Protocol-Athlete';
 export const COACH_APP = 'Diamond Protocol-Coach';
-export const SECTIONS = [['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Sprint'], ['accountability', 'Accountability'], ['performance', 'Performance'], ['education', 'Education'], ['profile', 'Profile']];
+export const SECTIONS = [['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Mobile Coach'], ['accountability', 'Accountability'], ['performance', 'Performance'], ['education', 'Education'], ['profile', 'Profile']];
 export const SECTION_KEYS = SECTIONS.map(([k]) => k);
 // The sections the app page draws itself (everything else is the shared engage view: Accountability, Performance, Education).
 export const APP_FRAME_SECTIONS = ['workout', 'team', 'sprint', 'profile'];

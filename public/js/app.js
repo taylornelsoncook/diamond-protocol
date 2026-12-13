@@ -34,7 +34,7 @@ const get = (p) => api('GET', p), post = (p, b = {}) => api('POST', p, b), patch
 const phoneText = (p) => (/^\+1\d{10}$/.test(p ?? '') ? `(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}` : p);
 const state = { user: null, testMode: false, payments: {} };
 const root = document.getElementById('root');
-const ALL_NAV = [['today', 'Today'], ['schedule', 'Schedule'], ['sell', 'Point of sale'], ['clients', 'Clients'], ['leads', 'Leads'], ['teams', 'Teams'], ['testing', 'Testing'], ['sprint', 'Sprint'], ['billing', 'Billing'], ['programs', 'Programs'], ['education', 'Education'], ['integrations', 'API & integrations'], ['settings', 'Settings']];
+const ALL_NAV = [['today', 'Today'], ['schedule', 'Schedule'], ['sell', 'Point of sale'], ['clients', 'Clients'], ['leads', 'Leads'], ['teams', 'Teams'], ['testing', 'Testing'], ['sprint', 'Mobile Coach'], ['billing', 'Billing'], ['programs', 'Programs'], ['education', 'Education'], ['integrations', 'API & integrations'], ['settings', 'Settings']];
 // Menus follow the role; the server enforces the same rules on every request.
 const NAV_FOR = { owner: null, coach: ['today', 'schedule', 'sell', 'clients', 'leads', 'testing', 'sprint', 'programs', 'education', 'settings'], front_desk: ['today', 'schedule', 'sell', 'clients', 'leads', 'testing', 'programs', 'education', 'settings'] };   // front desk: programs read-only; staff see only the exercise library in Settings
 let NAV = ALL_NAV;
@@ -1290,7 +1290,7 @@ async function viewClient(main, id) {
     reply: (f, text) => post(`/v1/form-checks/${f}/reply`, { text }), replyVideo: { start: (f, b) => post(`/v1/form-checks/${f}/reply-video`, b), finish: (f) => post(`/v1/form-checks/${f}/reply-video/done`) },
     remove: (f) => del(`/v1/form-checks/${f}`), empty: `${first} hasn't sent a form check yet. In the app, each exercise has a Send a form check button once the private clips bucket is set up (Settings → Backups & jobs).` }) : null;
   // Sprint analysis (services/sprint.js): this athlete's reps, graded; owners and coaches add, mark and send them.
-  const sprintPanel = canAnswer ? panel('Sprint', { subtitle: 'Clips of top speed, acceleration and change of direction, with each position graded and the timing.' }, clientSprintPanel(id, { api, onOpen: (sid) => { location.hash = `#/sprint/${sid}`; } })) : null;
+  const sprintPanel = canAnswer ? panel('Mobile Coach', { subtitle: 'Clips of top speed, acceleration and change of direction, with each position graded and the timing.' }, clientSprintPanel(id, { api, onOpen: (sid) => { location.hash = `#/sprint/${sid}`; } })) : null;
   const formChecksPanel = canAnswer ? panel('Form checks', { subtitle: 'Clips sent from the app. Your answer goes to the athlete as a message too; add a clip of your own if it helps.' }, fcBlock.el) : null;
   // The page's sections as tabs. Each panel is built once above; a tab shows only its own panels, so the page stays
   // short and money stays where the roles rules put it (panels the signed-in role can't have are already null).
@@ -1307,7 +1307,7 @@ async function viewClient(main, id) {
     ['testing', 'Testing', [maxesPanel, barSpeedPanel, perfPanel, eng.targets]],
     ['recovery', 'Recovery & sleep', [outsidePanel]],
     ['form-checks', 'Form checks', [formChecksPanel]],
-    ['sprint', 'Sprint', [sprintPanel]],
+    ['sprint', 'Mobile Coach', [sprintPanel]],
     ['messages', 'Messages', [eng.messages]],
     ['education', 'Education', [eng.education]],
     ['notes', 'Notes', [staffNotesPanel(id, notesList.data)]],

@@ -300,7 +300,7 @@ export function updateMe(ctx, guardian, body = {}) {
   if (body.name !== undefined) patch.name = body.name;
   if (body.phone !== undefined) { phoneCheck(body.phone, 'Your phone number'); patch.phone = body.phone; }
   const out = updateGuardian(ctx, guardian.family_id, guardian.id, patch);
-  return { family: out, texts_turned_off: out.texts_turned_off };
+  return { family: out };
 }
 // Add another parent: they're emailed how to sign in, and the other parents are told.
 export async function addParent(ctx, guardian, body = {}) {

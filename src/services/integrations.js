@@ -2,7 +2,6 @@
 import { listApiKeys } from './access.js';
 import { listEndpoints } from './events.js';
 import { mailMode, outboxCounts } from './mail.js';
-import { smsMode, textCounts } from './sms.js';
 import { listExercises } from './programs.js';
 import { notFound, badRequest, zonedToUtc } from '../util.js';
 import { getSetting } from './families.js';
@@ -42,14 +41,12 @@ export function apiStatus(ctx) {
   const hooks = listEndpoints(ctx);
   const week = new Date(Date.now() - 7 * 86400000).toISOString();
   const mailFailed7 = ctx.db.get(`SELECT COUNT(*) AS n FROM outbox WHERE status = 'failed' AND created_at >= ?`, week).n;
-  const textFailed7 = ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE status = 'failed' AND created_at >= ?`, week).n;
   const video = videoCoverage(ctx);
   return {
     keys: { active: live.length, revoked: keys.length - live.length, requests_30d: live.reduce((t, k) => t + k.requests_30d, 0), errors_30d: live.reduce((t, k) => t + k.errors_30d, 0),
       full_access: live.filter((k) => k.scope === 'full').length },
     webhooks: { total: hooks.length, active: hooks.filter((w) => w.active).length, failing: hooks.filter((w) => w.active && w.failing).length, failed_7d: hooks.reduce((t, w) => t + w.failed_7d, 0), waiting: hooks.reduce((t, w) => t + w.waiting, 0) },
     email: { mode: mailMode(ctx), failed_7d: mailFailed7, counts: outboxCounts(ctx) },
-    texts: { mode: smsMode(ctx), failed_7d: textFailed7, counts: textCounts(ctx) },
     video: { total: video.total, with_video: video.with_video, pct: video.pct, in_use_missing: video.in_use_missing, unplayable: video.unplayable }
   };
 }

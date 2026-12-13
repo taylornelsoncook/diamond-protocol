@@ -4,7 +4,7 @@ import { membershipCovers } from './visits.js';
 import { CLASS_PALETTE } from '../db.js';
 import { getSetting, payerFor } from './families.js';
 import { notifyFamily, sendEmail } from './mail.js';
-import { textFamily } from './sms.js';
+import { notifyAthletes } from './notices.js';
 import * as commerce from './commerce.js';
 import { balanceOf } from './funds.js';
 import { teamRosterFor } from './teams.js';
@@ -385,11 +385,11 @@ function notifyMoved(ctx, moves) {
   return emailed;
 }
 // Cancel several sessions of one class (days it no longer runs, or the whole class archived): credits back, paid drop-ins
-// refunded, and one email (and text) per family listing every session of theirs, instead of one per session. A session
+// refunded, and one email (and app notification) per family listing every session of theirs, instead of one per session. A session
 // nobody was booked on (no bookings, team check-ins or open-spot offers) is removed instead, like team sessions after a
 // shorter contract, so putting the day back (or the class back on the schedule) schedules it again.
 async function cancelMany(ctx, series, sessions, reason) {
-  const byFamily = new Map();
+  const byFamily = new Map(), kidsOf = new Map();
   for (const x of sessions) {
     if (await withLock(`book:${x.id}`, () => removeIfUnused(ctx, x.id))) continue;
     const r = await cancelSessionNow(ctx, x.id, { reason, notify: false });
@@ -397,11 +397,13 @@ async function cancelMany(ctx, series, sessions, reason) {
       if (!b.family_id) continue;
       if (!byFamily.has(b.family_id)) byFamily.set(b.family_id, []);
       byFamily.get(b.family_id).push(`${when(ctx, r.session.starts_at)}: ${releaseWords(b)}`);
+      if (!kidsOf.has(b.family_id)) kidsOf.set(b.family_id, new Set());
+      kidsOf.get(b.family_id).add(b.client_id);
     }
   }
   for (const [fam, lines] of byFamily) {
     notifyFamily(ctx, fam, `Canceled: ${series.name}${lines.length > 1 ? ` (${lines.length} sessions)` : ''}`, `${reason} ${lines.length === 1 ? 'This session is canceled' : 'These sessions are canceled'}:\n${lines.map((l) => `- ${l}`).join('\n')}`);
-    textFamily(ctx, fam, 'canceled', `${series.name}: ${lines.length === 1 ? '1 session is' : `${lines.length} sessions are`} canceled. Details are in your email.`);
+    notifyAthletes(ctx, fam, [...(kidsOf.get(fam) ?? [])], { kind: 'canceled', body: `${series.name}: ${lines.length === 1 ? '1 session is' : `${lines.length} sessions are`} canceled. Details are in your email.` });
   }
   return { sessions: sessions.length, families: byFamily.size };
 }
@@ -669,7 +671,7 @@ async function cancelInner(ctx, id, { reason, notify = true, notifyTeam = false 
     if (!notify || !b.family_id) continue;
     fams.add(b.family_id);
     notifyFamily(ctx, b.family_id, `Canceled: ${s.name} on ${when(ctx, s.starts_at)}`, `${s.name} on ${when(ctx, s.starts_at)} is canceled.${reason ? ` ${reason}` : ''} ${releaseWords(b)}`);
-    textFamily(ctx, b.family_id, 'canceled', `${s.name} on ${when(ctx, s.starts_at)} is canceled.${reason ? ` ${reason}` : ''} Details are in your email.`);
+    notifyAthletes(ctx, b.family_id, [b.client_id], { kind: 'canceled', body: `${s.name} on ${when(ctx, s.starts_at)} is canceled.${reason ? ` ${reason}` : ''} Details are in your email.` });
   }
   let teamEmailed = false;
   if (notifyTeam && s.team) {
@@ -864,7 +866,7 @@ async function moveUp(ctx, s, next, { staff = false } = {}) {
   emit(ctx, 'booking.created', { booking_id: next.id, session_id: s.id, session_name: s.name, starts_at: s.starts_at, client_id: next.client_id, client_name: next.name, coverage: r.coverage, from_waitlist: true, ...(staff ? { over_spots: s.booked_count >= s.capacity } : {}) });
   notifyFamily(ctx, next.family_id, `A spot opened: ${s.name}, ${when(ctx, s.starts_at)}`,
     `Good news: ${first(next.name)} moved off the waitlist and is booked for ${s.name}, ${when(ctx, s.starts_at)}.${r.coverage === 'unpaid' ? ' Payment is due at the session. If you can\'t make it, cancel from the Athlete app.' : ''}`);
-  textFamily(ctx, next.family_id, 'waitlist', `A spot opened. ${first(next.name)} is now booked for ${s.name}, ${when(ctx, s.starts_at)}. Can't make it? Cancel in the Athlete app: ${ctx.publicUrl ?? ''}/client`);
+  notifyAthletes(ctx, next.family_id, [next.client_id], { kind: 'waitlist', body: `${first(next.name)} is now booked for ${s.name}, ${when(ctx, s.starts_at)}. Can't make it? Cancel in the Athlete app.` });
   return r;
 }
 // Staff move someone off the waitlist now, even when it puts the session over its spots (the coach decides).

@@ -78,11 +78,22 @@ export function liftList(rows, { onOpen, showName = false, athlete = false }) {
     h('span', { class: 'lf-mini', style: `border-color:${a.general || a.average == null ? TONE.none : a.average >= 85 ? TONE.good : a.average >= 65 ? TONE.ok : TONE.bad}` }, a.general ? '–' : a.average ?? '–'),
     h('button', { type: 'button', class: 'linkish grow', style: 'text-align:left', onClick: () => onOpen(a.id) },
       h('div', { class: 'strong' }, `${showName ? `${a.client_name} · ` : ''}${a.title || a.lift_name}`),
-      h('div', { class: 'small muted' }, [a.analysed_as && a.analysed_as !== a.lift_name ? `${a.lift_name} (as a ${a.analysed_as.toLowerCase()})` : a.lift_name, a.general ? 'measured' : null, `${a.reps} ${a.reps === 1 ? 'rep' : 'reps'}`, !a.general && a.scores.length ? `scores ${a.scores.join(', ')}` : null, a.fix ? `${a.fix} to fix` : null, a.mean_v ? `${a.mean_v} m/s` : null, ago(a.created_at), a.by_kind !== 'staff' && a.by_name ? `by ${a.by_name}` : null].filter(Boolean).join(' · '))),
+      h('div', { class: 'small muted' }, [a.analysed_as && a.analysed_as !== a.lift_name ? `${a.lift_name} (as a ${a.analysed_as.toLowerCase()})` : a.lift_name, a.general ? 'measured' : null, `${a.reps} ${a.reps === 1 ? 'rep' : 'reps'}`, !a.general && a.scores.length ? `scores ${a.scores.join(', ')}` : null, a.fix ? `${a.fix} to fix` : null, a.mean_v ? `${a.mean_v} m/s` : null, a.video ? '▶ video' : null, ago(a.created_at), a.by_kind !== 'staff' && a.by_name ? `by ${a.by_name}` : null].filter(Boolean).join(' · '))),
     a.reviewed_at ? (athlete && !a.seen_at ? h('span', { class: 'dp-badge dp-badge--good' }, 'New note') : h('span', { class: 'small muted' }, 'Coach\'s note')) : null)));
 }
 export async function liftAnalysisView({ api, prefix, id, staff = false, onBack, onRemoved }) {
   const box = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Loading…'));
+  // The video, kept with the athlete's form checks: played from a short-lived link, fetched only when asked.
+  const videoBox = (a) => {
+    if (!a.video) return null;
+    const holder = h('div', { class: 'stack-tight' });
+    const kept = h('span', { class: 'small muted' }, `Kept with ${staff ? 'the athlete\'s' : 'your'} form checks for ${a.video.days_left} more ${a.video.days_left === 1 ? 'day' : 'days'}.`);
+    fill(holder, h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, btn('▶ Watch the video', (e) => busy(e.currentTarget, async () => {
+      const p = await api('GET', `${prefix}/lift-analyses/${id}/video`);
+      fill(holder, h('video', { src: p.url, controls: true, playsinline: true, preload: 'metadata', style: 'width:100%;max-height:70vh;background:#000;border-radius:8px' }), kept);
+    }), 'secondary'), kept));
+    return holder;
+  };
   const draw = async () => {
     const a = await api('GET', `${prefix}/lift-analyses/${id}`);
     if (!staff && a.reviewed_at && !a.seen_at) api('POST', `${prefix}/lift-analyses/${id}/seen`).catch(() => {});
@@ -92,11 +103,12 @@ export async function liftAnalysisView({ api, prefix, id, staff = false, onBack,
         h('div', { class: 'small muted' }, [ago(a.created_at), a.by_name ? `by ${a.by_name}` : null, a.note].filter(Boolean).join(' · '))), onBack ? btn('Back', onBack, 'secondary') : null),
       a.review_note ? h('div', { class: 'dp-panel' }, h('div', { class: 'small strong' }, `From ${a.reviewed_by_name ?? 'your coach'}`), h('p', { style: 'margin:4px 0 0' }, a.review_note)) : null,
       a.general ? h('div', { class: 'test-banner' }, `Measured, not graded: no researched norm for ${a.lift_name.toLowerCase()} in the lift library yet.`) : a.exercise && a.analysed_as !== a.lift_name ? h('p', { class: 'small muted', style: 'margin:0' }, `Analysed as a ${a.analysed_as.toLowerCase()}.`) : null,
-      momentsStrip(savedMoments(a.measured, a.moments).map((m) => ({ km: m.km, src: momentCanvas({ w: m.w, h: m.h, km: m.km, view: a.measured.view, maxW: 720 }).toDataURL('image/png') })), { title: 'Key moments (the joints as tracked; the video isn\'t kept)' }),
+      videoBox(a),
+      momentsStrip(savedMoments(a.measured, a.moments).map((m) => ({ km: m.km, src: momentCanvas({ w: m.w, h: m.h, km: m.km, view: a.measured.view, maxW: 720 }).toDataURL('image/png') })), { title: a.video ? 'Key moments (the joints as tracked)' : 'Key moments (the joints as tracked; no video kept)' }),
       a.general ? null : reportView(a.report, { graph: a.measured.graph }),
       staff ? h('div', { class: 'dp-panel stack-tight' }, h('h3', { class: 'dp-panel-title' }, a.reviewed_at ? 'Send another note' : 'Send a note to the athlete'), note,
         h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Send', (e) => busy(e.currentTarget, async () => { await api('POST', `${prefix}/lift-analyses/${id}/review`, { note: note.value }); toast('Sent.'); draw(); }), 'primary'),
-          btn('Remove this analysis', (e) => { if (confirm('Remove this analysis?')) busy(e.currentTarget, async () => { await api('DELETE', `${prefix}/lift-analyses/${id}`); toast('Removed.'); onRemoved?.(); }); }, 'ghost'))) : null);
+          btn('Remove this analysis', (e) => { if (confirm(a.video ? 'Remove this analysis and its video?' : 'Remove this analysis?')) busy(e.currentTarget, async () => { await api('DELETE', `${prefix}/lift-analyses/${id}`); toast('Removed.'); onRemoved?.(); }); }, 'ghost'))) : null);
   };
   draw().catch((e) => fill(box, h('div', { class: 'empty' }, e.message), onBack ? btn('Back', onBack, 'secondary') : null));
   return box;

@@ -9,12 +9,14 @@
 // 2. Its cues: the coach's words and demo from the exercise library, and from the lift library how to film it, the set-up,
 //    what to look for, faults, cues and the key moments with the view each one needs.
 // 3. Label it and choose the video. A sprint goes to the coach the usual way (the sprint evaluator in sprint-ui.js);
-//    any other exercise stays on this device.
+//    any other exercise is read on this device first.
 // 4. The markers: on one clear frame the app places the 13 markers (Google's pose model, as the sprint evaluator does) and
 //    the person drags any that are off, or taps them all by hand. Track through the video follows each marker with the
 //    optical flow from Track my taps (sprint-auto.js trackMarkers).
 // 5. The analysis (lift-analyze.js) and the key moments, drawn on the video's own frames (moment-pics.js), pop up.
-// 6. Save: numbers and the joints at each key moment go to the profile, never the video.
+// 6. Save: the numbers and the joints at each key moment go to the profile, and (owner's ask, December 13: "store it to the
+//    same account as the lifts from inside the workout programs") the video goes with the athlete's form checks in the
+//    private clips bucket, the same way a form check from a workout does, once that bucket is set up.
 // Works the same inside the iPhone app (WKWebView): in-page dialogs only, video/quicktime accepted, no new tabs.
 import { h, fill, btn, busy, toast, field, input, select, videoEmbed } from './ui.js';
 import { poseNow, canRunTracker, trackMarkers, timeOneFrame } from './sprint-auto.js';
@@ -23,6 +25,7 @@ import { measureLift, report, keyMomentsOf, toSave, RATINGS } from './lift-analy
 import { momentCanvas, toneOf } from './moment-pics.js';
 import { reportView } from './lift-ui.js';
 import { uploadForm } from './sprint-ui.js';
+import { sendClip } from './formchecks-ui.js';
 
 const VIDEO_TYPES = 'video/*,video/mp4,video/quicktime,.mov,.mp4,.m4v';
 const native = () => document.documentElement.classList.contains('dp-native') || /DiamondProtocolApp\//.test(navigator.userAgent);
@@ -220,7 +223,7 @@ function markerStep({ url, onTrack, notice }) {
       btn('Tap them myself', () => { for (const k of MARKER_KEYS) delete markers[k]; tapping = true; picked = null; say(); draw(); }, 'ghost'),
       btn('Track through the video', track, 'primary')),
     chips, status,
-    h('p', { class: 'small muted', style: 'margin:0' }, 'Side-on, the far arm and leg hide behind the body: place them where they are, or leave them and the body tracker fills them in. The video stays on this device.'));
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Side-on, the far arm and leg hide behind the body: place them where they are, or leave them and the body tracker fills them in.'));
 }
 
 // ---------- The key moments ----------
@@ -301,9 +304,15 @@ function analyser({ choice, lib, file, label, heightM, factor, notice, onSave })
   };
   const saver = ({ measured, moments, size }) => {
     if (!onSave) return null;
-    return h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, btn('Save to the profile', (e) => busy(e.currentTarget, async () => {
-      await onSave({ lift: spec.key, exercise_id: choice.exercise?.id ?? null, guessed: null, measured: toSave(measured, { moments, size }), title: label().title || null, note: label().note || null });
-    }), 'primary'), h('span', { class: 'small muted' }, 'Only the numbers and the joints at each key moment are saved: the video stays on this device.'));
+    const progress = h('span', { class: 'small muted' }, lib.video_ready
+      ? 'Saves the numbers, the key moments and the video to the athlete\'s profile, with their form checks.'
+      : 'Saves the numbers and the key moments. The video isn\'t kept yet: video storage isn\'t set up.');
+    const b = btn('Save to the profile', (e) => busy(e.currentTarget, async () => {
+      await onSave({ lift: spec.key, exercise_id: choice.exercise?.id ?? null, guessed: null, measured: toSave(measured, { moments, size }), title: label().title || null, note: label().note || null },
+        file, (p) => { progress.textContent = `Sending the video… ${Math.round(p * 100)}%`; });
+      b.disabled = true; b.textContent = 'Saved';
+    }), 'primary');
+    return h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, b, progress);
   };
   fill(box, markerStep({ url, onTrack, notice }), result);
   box.release = () => URL.revokeObjectURL(url);
@@ -336,17 +345,24 @@ export function mobileCoach(opts) {
     if (opts.pickAthlete) { try { opts.pickAthlete(); } catch (e) { toast(e.message, 'bad'); return; } }
     work?.release?.();
     work = analyser({ choice: current, lib, file: f, label: () => ({ title: title.value.trim(), note: note.value.trim() }), heightM: heightM(), factor: Number(slow.value) || 1, notice,
-      onSave: async (body) => {
+      onSave: async (body, video, onProgress) => {
         const path = opts.pickAthlete ? `${prefix}/clients/${opts.pickAthlete()}/lift-analyses` : `${prefix}/lift-analyses`;
-        const saved = await api('POST', path, body);
-        toast('Saved to the profile.'); opts.onSaved?.(saved);
+        let saved = await api('POST', path, body);
+        // The video goes with the athlete's form checks (the private clips bucket), the same two steps as a form check.
+        if (lib.video_ready && video) {
+          try {
+            saved = await sendClip({ file: video, onProgress, start: (b) => api('POST', `${prefix}/lift-analyses/${saved.id}/video`, b).then((s) => ({ ...s, id: saved.id })),
+              finish: (id) => api('POST', `${prefix}/lift-analyses/${id}/video/done`) });
+          } catch (e) { toast(`Saved the numbers, but the video didn't go: ${e.message}`, 'bad'); opts.onSaved?.(saved); return; }
+        }
+        toast(saved.video ? 'Saved to the profile with the video.' : 'Saved to the profile.'); opts.onSaved?.(saved);
       } });
     fill(rest, labelStep(), work);
     work.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   });
   const labelStep = () => h('div', { class: 'stack-tight' }, stepTitle(3, 'Label it and choose the video'),
     h('div', { class: 'grid-2' }, opts.athleteField ?? null, field('Label', title), field('Note', note), field('Athlete\'s height', h('div', { class: 'row', style: 'gap:6px' }, feet, inches), 'For depth in centimetres and bar speed.'), field('The video plays at', slow)),
-    h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, choose, h('span', { class: 'small muted' }, 'Read here on this device, never uploaded.')), file);
+    h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, choose, h('span', { class: 'small muted' }, 'Analysed here on this device first.')), file);
   const pick = (value) => {
     work?.release?.(); work = null;
     current = resolve(lib, value);

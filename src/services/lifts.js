@@ -9,7 +9,10 @@
 // The video is read on the phone or computer (public/js/lift-ui.js runs Google's MediaPipe pose model in the browser,
 // as the Sprint tab already does) and only the numbers come here: no video, no picture, no body points. A saved
 // analysis is graded on read (public/js/lift-analyze.js report), so a changed band re-grades every saved rep.
-import { newId, v, notFound, conflict, badRequest } from '../util.js';
+import { newId, v, notFound, conflict, badRequest, HttpError } from '../util.js';
+import * as store from './formchecks.js';
+import { rateLimit } from './security.js';
+import { getSetting } from './families.js';
 import { emit } from './events.js';
 import { sendMessage } from './engage.js';
 import { report, MEASURES, REP_MEASURES } from '../../public/js/lift-analyze.js';
@@ -329,6 +332,8 @@ export function library(ctx) {
   const refs = saved(ctx);
   const names = new Map(ctx.db.all('SELECT id, name FROM exercises').map((e) => [norm(e.name), e.id]));
   return {
+    // The private clips bucket is set up, so Mobile Coach keeps the video with the athlete's form checks.
+    video_ready: store.config().ready,
     lifts: LIFTS.map((l) => {
       const s = specFor(ctx, l.key, refs);
       return { ...s, exercise_id: names.get(norm(l.name)) ?? null, checks: s.checks.map((ch) => ({ ...ch, unit: unitOf(ch), measure_label: MEASURES[ch.measure]?.label ?? REP_MEASURES[ch.measure]?.label ?? ch.measure })) };
@@ -425,9 +430,84 @@ function shape(ctx, row, { full = true, refs = saved(ctx) } = {}) {
   const ex = measured.exercise ?? null;
   const base = { id: row.id, client_id: row.client_id, client_name: row.client_name, athlete_id: row.athlete_id, lift: row.lift, lift_name: ex?.name ?? spec?.name ?? row.lift, exercise: ex, analysed_as: spec?.name ?? row.lift, general: !!spec?.generic, guessed: row.guessed, view: row.view,
     reps: rep?.reps.length ?? 0, average: rep?.average ?? null, scores: rep?.tiles.scores ?? [], fix: rep?.tiles.fix ?? 0, borderline: rep?.tiles.borderline ?? 0, mean_v: rep?.tiles.mean_v ?? null,
-    title: row.title, note: row.note, by_kind: row.by_kind, by_name: row.by_name, review_note: row.review_note, reviewed_by_name: row.reviewed_by_name, reviewed_at: row.reviewed_at, seen_at: row.seen_at, created_at: row.created_at };
+    title: row.title, note: row.note, by_kind: row.by_kind, by_name: row.by_name, review_note: row.review_note, reviewed_by_name: row.reviewed_by_name, reviewed_at: row.reviewed_at, seen_at: row.seen_at, created_at: row.created_at,
+    video: videoOf(ctx, measured) };
   return full ? { ...base, report: rep, measured: { view: measured.view, camera: measured.camera, fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s, height_m: measured.height_m, height_assumed: measured.height_assumed, graph: measured.graph ?? [], reps: measured.reps, key_moments: measured.key_moments ?? [], aspect: measured.aspect ?? null }, moments: spec?.moments ?? [] } : base;
 }
+// ---------- The video (owner's ask, December 13: "every time someone analyses a video, store it to the same account as
+// the lifts from inside the workout programs") ----------
+// The clip goes where a form check from a workout goes: a form_checks row on the athlete (exercise, "Mobile Coach" as
+// where it came from, the label as its note) with the clip in the private clips bucket under form-checks/<client>/, sent
+// from the phone with the same one-time signed address. So it sits in the athlete's Form checks beside the clips from
+// their workouts, on the client page and in the family's account, plays from the same short-lived links, is kept
+// form_check_keep_days and then removed by the daily job, and goes with the family. The analysis points at it
+// (measured.video.form_check_id; no schema change). An athlete's or parent's clip is 'sent' (the coach sees it on Today
+// like any form check and a coach's note on either answers both); a coach's own clip is filed as answered by them.
+export const VIDEO_SOURCE = 'Mobile Coach', VIDEO_MAX_SECONDS = 120;
+const keepDays = (ctx) => Math.min(365, Math.max(30, Number(getSetting(ctx, 'form_check_keep_days')) || 90));
+function videoOf(ctx, measured) {
+  const id = measured?.video?.form_check_id;
+  if (!id) return null;
+  const fc = ctx.db.get('SELECT id, status, bytes, duration_s, sent_at, expires_at FROM form_checks WHERE id = ?', id);
+  if (!fc || fc.status === 'uploading') return null;
+  return { form_check_id: fc.id, bytes: fc.bytes, duration_s: fc.duration_s, sent_at: fc.sent_at, expires_at: fc.expires_at, days_left: Math.max(0, Math.ceil((Date.parse(fc.expires_at) - Date.parse(ctx.now())) / 86400000)) };
+}
+const setVideo = (ctx, id, formCheckId) => ctx.db.run(`UPDATE lift_analyses SET measured = json_set(measured, '$.video', json(?)) WHERE id = ?`, JSON.stringify(formCheckId ? { form_check_id: formCheckId } : null), id);
+// Step 1 (after the analysis is saved): what's about to be sent; answers a one-time address to PUT the clip to.
+export function startVideo(ctx, id, body = {}, by, scope = {}) {
+  store.needReady();
+  const row = rowFor(ctx, id, scope);
+  const client = ctx.db.get('SELECT * FROM clients WHERE id = ?', row.client_id);
+  if (client.archived_at) throw conflict('This profile is archived, so videos can\'t be added to it.');
+  const measured = parse(row.measured) ?? {};
+  const had = measured.video?.form_check_id ? ctx.db.get('SELECT status FROM form_checks WHERE id = ?', measured.video.form_check_id) : null;
+  if (had && had.status !== 'uploading') throw conflict('This analysis already has its video.');
+  const contentType = store.typeOf(body.content_type);
+  const bytes = v.int(body.bytes, 'bytes', { min: 1, max: store.MAX_BYTES * 4 });
+  if (bytes > store.MAX_BYTES) throw badRequest(`That video is ${(bytes / 1024 / 1024).toFixed(0)} MB. Videos are kept up to ${store.MAX_BYTES / 1024 / 1024} MB: trim it to the set, or film at a lower quality.`);
+  const duration = body.duration_s === undefined || body.duration_s === null || body.duration_s === '' ? null : Number(body.duration_s);
+  if (duration !== null && !(duration >= 0 && duration <= 3600)) throw badRequest('duration_s must be seconds.');
+  if (duration !== null && duration > VIDEO_MAX_SECONDS + 1) throw badRequest(`Videos are kept up to ${VIDEO_MAX_SECONDS / 60} minutes: trim it to the set.`);
+  if (by.kind !== 'staff') rateLimit(`formcheck:${client.id}`, store.PER_DAY, 24 * 60 * 60000);   // the same ten a day as form checks from a workout
+  const spec = specFor(ctx, row.lift);
+  const exId = measured.exercise?.id && ctx.db.get('SELECT id FROM exercises WHERE id = ?', measured.exercise.id) ? measured.exercise.id : null;
+  const name = measured.exercise?.name ?? spec?.name ?? row.lift;
+  const note = by.kind === 'staff' ? null : [row.title, row.note].filter(Boolean).join(' · ').slice(0, 300) || null;   // the list says "<athlete> wrote" before a note
+  const fcId = newId('fc'), key = `form-checks/${client.id}/${fcId}.${store.TYPES[contentType]}`;
+  const now = ctx.now(), expires = new Date(Date.parse(now) + keepDays(ctx) * 86400000).toISOString();
+  ctx.db.run(`INSERT INTO form_checks (id, client_id, exercise_id, exercise_name, workout_title, note, object_key, content_type, bytes, duration_s, status, created_at, expires_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'uploading', ?, ?)`, fcId, client.id, exId, String(name).slice(0, 120), VIDEO_SOURCE, note, key, contentType, bytes, duration, now, expires);
+  if (had) { const old = measured.video.form_check_id; ctx.db.run(`DELETE FROM form_checks WHERE id = ? AND status = 'uploading'`, old); }
+  setVideo(ctx, id, fcId);
+  return { id, form_check_id: fcId, upload: store.uploadFor(ctx, key, contentType), max_bytes: store.MAX_BYTES, max_seconds: VIDEO_MAX_SECONDS };
+}
+// Step 2: the clip is up. Checked (size and type) before anyone sees it, then filed with the athlete's form checks.
+export async function finishVideo(ctx, id, by, scope = {}) {
+  const row = rowFor(ctx, id, scope);
+  const fcId = parse(row.measured)?.video?.form_check_id;
+  const fc = fcId ? ctx.db.get('SELECT * FROM form_checks WHERE id = ?', fcId) : null;
+  if (!fc) throw notFound('Video');
+  if (fc.status !== 'uploading') return get(ctx, id, scope);
+  const head = await store.checkObject(ctx, fc.object_key, fc.content_type);
+  if (!head.ok) {
+    if (head.kind === 'store') throw new HttpError(503, 'storage_unavailable', head.why);
+    if (head.kind === 'missing' || head.removed) { ctx.db.run('DELETE FROM form_checks WHERE id = ?', fc.id); setVideo(ctx, id, null); }
+    throw badRequest(head.why);
+  }
+  const now = ctx.now();
+  const done = by.kind === 'staff'
+    ? ctx.db.run(`UPDATE form_checks SET status = 'answered', sent_at = ?, answered_at = ?, coach_id = ?, coach_name = ?, seen_by_athlete_at = ?, bytes = ?, etag = ? WHERE id = ? AND status = 'uploading'`, now, now, by.userId ?? null, by.name ?? null, now, head.bytes, head.etag, fc.id)
+    : ctx.db.run(`UPDATE form_checks SET status = 'sent', sent_at = ?, bytes = ?, etag = ? WHERE id = ? AND status = 'uploading'`, now, head.bytes, head.etag, fc.id);
+  if (done.changes === 1 && by.kind !== 'staff') emit(ctx, 'form_check.sent', { form_check_id: fc.id, client_id: row.client_id, client_name: row.client_name, exercise_name: fc.exercise_name, bytes: head.bytes, lift_analysis_id: id });
+  return get(ctx, id, scope);
+}
+export async function playVideo(ctx, id, scope = {}) {
+  const row = rowFor(ctx, id, scope);
+  const fcId = parse(row.measured)?.video?.form_check_id;
+  if (!fcId || !ctx.db.get(`SELECT id FROM form_checks WHERE id = ? AND status != 'uploading'`, fcId)) throw notFound('Video');
+  return store.playUrl(ctx, fcId, 'clip');
+}
+
 export function save(ctx, client, body = {}, by) {
   if (client.archived_at) throw conflict('This profile is archived, so analyses can\'t be added to it.');
   const lift = v.oneOf(body.lift, 'lift', LIFT_KEYS);
@@ -467,6 +547,9 @@ export function review(ctx, id, body = {}, user) {
   const note = v.str(body.note, 'note', { max: 1500 });
   ctx.db.run('UPDATE lift_analyses SET review_note = ?, reviewed_at = ?, reviewed_by = ?, reviewed_by_name = ?, seen_at = NULL WHERE id = ?', note, ctx.now(), user?.id ?? null, user?.name ?? null, id);
   const a = shape(ctx, rowFor(ctx, id));
+  // A coach's note answers the video's form check too (one message, not two).
+  const fcId = parse(row.measured)?.video?.form_check_id;
+  if (fcId) ctx.db.run(`UPDATE form_checks SET status = 'answered', answered_at = ?, coach_id = ?, coach_name = ?, reply = ?, seen_by_athlete_at = NULL WHERE id = ? AND status != 'uploading'`, ctx.now(), user?.id ?? null, user?.name ?? null, note.slice(0, 1000), fcId);
   sendMessage(ctx, { clientId: row.client_id }, { body: `Lift check, ${a.lift_name.toLowerCase()}${a.average != null ? ` (${a.reps} ${a.reps === 1 ? 'rep' : 'reps'}, average ${a.average}/100)` : ''}: ${note}` }, user);
   emit(ctx, 'lift_analysis.reviewed', { lift_analysis_id: id, client_id: row.client_id, client_name: row.client_name, lift: row.lift, coach_name: user?.name ?? null });
   return a;
@@ -476,12 +559,15 @@ export function markSeen(ctx, client, id) {
   if (row.reviewed_at && !row.seen_at) ctx.db.run('UPDATE lift_analyses SET seen_at = ? WHERE id = ?', ctx.now(), id);
   return get(ctx, id, { clientId: client.id });
 }
-export function remove(ctx, id, scope = {}) {
-  rowFor(ctx, id, scope);
+// Removing an analysis removes its video too (the object first, like any form check).
+export async function remove(ctx, id, scope = {}) {
+  const row = rowFor(ctx, id, scope);
+  const fcId = parse(row.measured)?.video?.form_check_id;
+  if (fcId && ctx.db.get('SELECT id FROM form_checks WHERE id = ? AND client_id = ?', fcId, row.client_id)) await store.remove(ctx, fcId);
   ctx.db.run('DELETE FROM lift_analyses WHERE id = ?', id);
   return { removed: true };
 }
-// The family export: what was measured and graded, never a video (none is kept).
+// The family export: what was measured and graded. The video itself is a form check (in the export's form_checks, never a link).
 export function forExport(ctx, clientId) {
   return ctx.db.all(`${SELECT} WHERE a.client_id = ? ORDER BY a.created_at`, clientId).map((r) => {
     const a = shape(ctx, r);

@@ -2,7 +2,7 @@
 // full video"): pyramidal Lucas–Kanade optical flow on grey frames, no dependencies, pure (tested in node on made-up
 // images). A point tapped on one frame is followed into the next by matching the small window around it; a window
 // with no texture, a match that doesn't hold when tracked back, or a point that leaves the frame is reported lost.
-export const DEFAULTS = { win: 9, levels: 3, iters: 20, minDet: 1e-3, maxBack: 2.5 };
+export const DEFAULTS = { win: 9, levels: 4, iters: 20, minDet: 1e-3, maxBack: 2.5 };
 
 // RGBA bytes (an ImageData's data) to a grey Float32 image.
 export function toGray(data, w, h) {
@@ -19,9 +19,26 @@ export function downsample(img) {
   }
   return { g, w, h };
 }
+// A 5-tap binomial blur (1 4 6 4 1) across and down, edges repeated: smoothing before halving keeps fine texture from
+// turning into noise at the coarse levels, so a point moving 20+ pixels a frame (a fast rep at 30 fps) is still found.
+export function blur(img) {
+  const { g, w, h } = img, t = new Float32Array(w * h), o = new Float32Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const r = y * w;
+    for (let x = 0; x < w; x++) {
+      const a = g[r + Math.max(0, x - 2)], b = g[r + Math.max(0, x - 1)], c = g[r + x], d = g[r + Math.min(w - 1, x + 1)], e = g[r + Math.min(w - 1, x + 2)];
+      t[r + x] = (a + 4 * b + 6 * c + 4 * d + e) / 16;
+    }
+  }
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - 2) * w, y1 = Math.max(0, y - 1) * w, y3 = Math.min(h - 1, y + 1) * w, y4 = Math.min(h - 1, y + 2) * w, r = y * w;
+    for (let x = 0; x < w; x++) o[r + x] = (t[y0 + x] + 4 * t[y1 + x] + 6 * t[r + x] + 4 * t[y3 + x] + t[y4 + x]) / 16;
+  }
+  return { g: o, w, h };
+}
 export function pyramid(gray, w, h, levels = DEFAULTS.levels) {
   const out = [{ g: gray, w, h }];
-  for (let l = 1; l < levels; l++) { const prev = out[l - 1]; if (prev.w < 16 || prev.h < 16) break; out.push(downsample(prev)); }
+  for (let l = 1; l < levels; l++) { const prev = out[l - 1]; if (prev.w < 16 || prev.h < 16) break; out.push(downsample(blur(prev))); }
   return out;
 }
 // Bilinear sample; outside the image reads the edge.

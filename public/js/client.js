@@ -75,7 +75,7 @@ const engage = createEngage({ api: { get: (p) => api('GET', `/app/api/${p}`), po
 const tabs = h('nav', { class: 'eg-tabs c-tabs', 'aria-label': 'Sections' });
 function drawTabs() {
   const dots = engageDots(engage.data);
-  fill(tabs, [['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Sprint'], ...ENGAGE_TABS, ['profile', 'Profile']].map(([k, label]) => h('button', { type: 'button', class: 'eg-tab', 'aria-current': state.tab === k ? 'page' : null, onClick: () => show(k) },
+  fill(tabs, [['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Mobile Coach'], ...ENGAGE_TABS, ['profile', 'Profile']].map(([k, label]) => h('button', { type: 'button', class: 'eg-tab', 'aria-current': state.tab === k ? 'page' : null, onClick: () => show(k) },
     tabIcon(k), h('span', { class: 'eg-tab-l' }, label), dots[k] ? [h('span', { class: 'eg-tab-dot', 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, k === 'education' ? ' (new reading)' : ' (new message)')] : null)));
 }
 function show(tab, anchor = null) {
@@ -104,8 +104,8 @@ function show(tab, anchor = null) {
     athleteGroups(where, { api });
     return;
   }
-  if (tab === 'sprint') {   // sprint reps sent to the coach and the analysis they send back (sprint-ui.js)
-    fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, 'Sprint')), where);
+  if (tab === 'sprint') {   // Mobile Coach: pick an exercise, its cues, film it; sprint reps go to the coach (sprint-ui.js, mobile-coach.js)
+    fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, 'Mobile Coach')), where);
     athleteSprint(where, { api });
     return;
   }

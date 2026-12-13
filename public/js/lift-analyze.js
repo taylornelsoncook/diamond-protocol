@@ -525,7 +525,8 @@ export function report(spec, measured, { sources = {} } = {}) {
   ].join('').trim();
   const angled = measured.camera?.angled;
   const how = [
-    `${measured.model ?? 'Google\'s MediaPipe Pose Landmarker'} found the body in ${measured.seen ?? '?'} of ${measured.frames ?? '?'} frames, here on the device; the video wasn't uploaded.`,
+    measured.tracked ? `Your joint markers were followed through ${measured.frames ?? '?'} frames with optical flow (Google's MediaPipe Pose stepped in where a marker was lost), here on the device; the video wasn't uploaded.`
+      : `${measured.model ?? 'Google\'s MediaPipe Pose Landmarker'} found the body in ${measured.seen ?? '?'} of ${measured.frames ?? '?'} frames, here on the device; the video wasn't uploaded.`,
     `Filmed from the ${view}${angled ? ' at an angle, so angles are less reliable than face-on or side-on' : ''}. Angles from a single camera are good to about ${view === 'side' ? '3 to 6° for hips and knees and about 7° for arms' : '8° or more'} (Bini et al. 2024), so a value within that of a line isn't called a fault.`,
     `Distances and speeds are scaled from ${measured.height_assumed ? 'an assumed height of 1.70 m (enter the athlete\'s height for better numbers; about ±12%)' : `the athlete's height (${measured.height_m} m; about ±5%)`}. The bar is the hands: speed is the hands' speed, close to the bar's when the grip is solid.`,
     unmeasurable.length ? `Not measured from this view: ${[...new Set(unmeasurable.map((c) => c.label.toLowerCase()))].join(', ')}. Film from the ${view === 'side' ? 'front' : 'side'} for those.` : '',
@@ -616,7 +617,7 @@ export function toSave(measured, { points = 240, moments = null, size = null } =
   const graph = [];
   for (let i = 0; i < t.length; i += step) graph.push([round(t[i], 3), round(bar[i], 3)]);
   const norm = (p) => (p && size?.w && size?.h ? Object.fromEntries(JOINT_KEYS.filter((k) => p[k]).map((k) => [k, [round(p[k][0] / size.w, 3), round(p[k][1] / size.h, 3)]])) : null);
-  return { view: measured.view, camera: measured.camera, side: measured.side, fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s,
+  return { view: measured.view, camera: measured.camera, side: measured.side, ...(measured.tracked ? { tracked: true } : {}), fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s,
     height_m: measured.height_m, height_assumed: measured.height_assumed, reps: measured.reps.map((r) => ({ n: r.n, values: r.values, moments: r.moments })), graph,
     ...(moments ? { aspect: size?.w && size?.h ? round(size.w / size.h, 3) : null, key_moments: moments.slice(0, 40).map((k) => ({ rep: k.rep, key: k.key, label: k.label, t: round(k.t, 3), values: Object.fromEntries(k.values.map((x) => [x.key, x.value])), points: norm(k.points) })) } : {}) };
 }

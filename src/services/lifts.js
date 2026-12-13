@@ -413,7 +413,7 @@ function cleanMeasured(spec, body) {
     values: Object.fromEntries(Object.entries(k?.values ?? {}).filter(([x]) => x in MEASURES).map(([x, y]) => [x, num(y)]).filter(([, y]) => y !== null)),
     points: k?.points && typeof k.points === 'object' ? Object.fromEntries(Object.entries(k.points).filter(([x, p]) => JOINTS.test(x) && Array.isArray(p)).map(([x, p]) => [x, [unit(p[0]), unit(p[1])]]).filter(([, p]) => p[0] !== null && p[1] !== null)) : null })) : null;
   const aspect = num(m.aspect);
-  return { ...(keyMoments ? { key_moments: keyMoments, aspect: aspect && aspect > 0.2 && aspect < 5 ? aspect : null } : {}), view, reps, graph, fps: num(m.fps), frames: num(m.frames), seen: num(m.seen), duration_s: num(m.duration_s), height_m: height && height > 0.8 && height < 2.4 ? height : 1.7, height_assumed: !!m.height_assumed || !(height > 0.8 && height < 2.4),
+  return { ...(keyMoments ? { key_moments: keyMoments, aspect: aspect && aspect > 0.2 && aspect < 5 ? aspect : null } : {}), ...(m.tracked ? { tracked: true } : {}), view, reps, graph, fps: num(m.fps), frames: num(m.frames), seen: num(m.seen), duration_s: num(m.duration_s), height_m: height && height > 0.8 && height < 2.4 ? height : 1.7, height_assumed: !!m.height_assumed || !(height > 0.8 && height < 2.4),
     camera: m.camera && typeof m.camera === 'object' ? { view: m.camera.view === 'front' ? 'front' : 'side', ratio: num(m.camera.ratio), angled: !!m.camera.angled } : null, side: m.side === 'right' ? 'right' : 'left' };
 }
 const SELECT = `SELECT a.*, c.name AS client_name, c.athlete_id, c.family_id FROM lift_analyses a JOIN clients c ON c.id = a.client_id`;

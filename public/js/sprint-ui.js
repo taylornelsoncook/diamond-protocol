@@ -8,7 +8,8 @@ import { h, fill, btn, busy, toast, field, input, select, ago } from './ui.js';
 import { figureSpec, figureSvg } from './sprint-figure.js';
 import { sendClip, CLIP_TYPES } from './formchecks-ui.js';
 import { suggest, canSuggest, trackSuggest, TRACK_KEYS } from './sprint-auto.js';
-import { viewLiftsCoach, liftLibraryView, clientLiftsPanel, athleteLifts } from './lift-ui.js';
+import { liftAnalysisView, liftLibraryView, liftList } from './lift-ui.js';
+import { mobileCoach } from './mobile-coach.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const FPS = [240, 120, 60, 30, 960, 480, 50, 25, 24];
@@ -768,72 +769,80 @@ export function summaryBlock(summary) {
     s.consistent.length || s.varies.length ? h('p', { class: 'small', style: 'margin:0' }, s.consistent.length ? `Steady from rep to rep: ${s.consistent.join(', ')}. ` : '', s.varies.length ? `Changes most between reps: ${s.varies.join(', ')}.` : '') : null)));
 }
 
-// ---------- The athlete app's Sprint tab ----------
+// ---------- The athlete app's Mobile Coach tab (owner's ask, December 13: open Mobile Coach to athletes and families) ----------
+// The same flow as the coach's (mobile-coach.js), then the athlete's sprint reps and movement checks. A parent inside the
+// family's frame uses it the same way, for that athlete.
 export function athleteSprint(outer, { api }) {
-  const state = { open: null, compare: null, mode: 'sprint' };
-  const where = h('div');
-  const modes = h('div', { class: 'row', style: 'gap:8px' }, [['sprint', 'Sprints'], ['lifts', 'Lift check']].map(([k, label]) => h('button', { type: 'button', class: 'sp-pos', 'data-k': k, 'aria-pressed': k === state.mode ? 'true' : 'false', onClick: () => { state.mode = k; for (const b of modes.children) b.setAttribute('aria-pressed', b.dataset.k === k ? 'true' : 'false'); if (k === 'lifts') athleteLifts(where, { api }); else draw(); } }, label)));
-  fill(outer, h('div', { class: 'stack' }, modes, where));
+  const state = { open: null, lift: null, compare: null };
   const draw = async () => {
-    if (state.open) { fill(where, await sprintViewer({ api, prefix: '/app/api', id: state.open, athlete: true, onBack: () => { state.open = null; draw(); } })); return; }
-    if (state.compare) { fill(where, compareView({ api, prefix: '/app/api', ids: state.compare, onBack: () => { state.compare = null; draw(); } })); return; }
-    fill(where, h('p', { class: 'muted' }, 'Loading…'));
-    let d;
-    try { d = await api('GET', '/app/api/sprint'); } catch (e) { fill(where, h('div', { class: 'empty' }, e.message)); return; }
-    const send = d.ready ? uploadForm({ api, kinds: d.kinds, who: 'athlete', start: (b) => api('POST', '/app/api/sprint-clips', b), finish: (id) => api('POST', `/app/api/sprint-clips/${id}/done`), autoSave: (id, b) => api('PUT', `/app/api/sprint-clips/${id}/auto`, b), onSent: () => draw() })
-      : h('p', { class: 'small muted', style: 'margin:0' }, 'Sending sprint clips isn\'t set up yet. Ask your coach.');
-    fill(where, h('div', { class: 'stack' },
-      h('div', { class: 'sp-card stack' }, h('h2', { class: 'eg-h' }, 'Send a rep'), h('p', { class: 'small muted', style: 'margin:0' }, 'Mark the positions yourself (open a rep and step through it) or leave it to your coach, who checks it and sends it back with a note.'), send),
-      h('div', { class: 'sp-card stack' }, h('h2', { class: 'eg-h' }, 'Your reps'), clipList(d.data, { athlete: true, onOpen: (id) => { state.open = id; draw(); }, onCompare: (ids) => { state.compare = ids; draw(); } })),
+    if (state.open) { fill(outer, await sprintViewer({ api, prefix: '/app/api', id: state.open, athlete: true, onBack: () => { state.open = null; draw(); } })); return; }
+    if (state.lift) { fill(outer, await liftAnalysisView({ api, prefix: '/app/api', id: state.lift, onBack: () => { state.lift = null; draw(); }, onRemoved: () => { state.lift = null; draw(); } })); return; }
+    if (state.compare) { fill(outer, compareView({ api, prefix: '/app/api', ids: state.compare, onBack: () => { state.compare = null; draw(); } })); return; }
+    fill(outer, h('p', { class: 'muted' }, 'Loading…'));
+    let d, l;
+    try { [d, l] = await Promise.all([api('GET', '/app/api/sprint'), api('GET', '/app/api/lift-analyses')]); } catch (e) { fill(outer, h('div', { class: 'empty' }, e.message)); return; }
+    fill(outer, h('div', { class: 'stack' },
+      h('div', { class: 'sp-card stack' }, mobileCoach({ api, prefix: '/app/api', who: 'athlete',
+        sprint: { ready: d.ready, start: (b) => api('POST', '/app/api/sprint-clips', b), finish: (id) => api('POST', `/app/api/sprint-clips/${id}/done`), autoSave: (id, b) => api('PUT', `/app/api/sprint-clips/${id}/auto`, b), onSent: (c) => { state.open = c.id; draw(); } },
+        onSaved: (a) => { state.lift = a.id; draw(); } })),
+      h('div', { class: 'sp-card stack' }, h('h2', { class: 'eg-h' }, 'Your movement checks'), liftList(l.data, { athlete: true, onOpen: (id) => { state.lift = id; draw(); } })),
+      h('div', { class: 'sp-card stack' }, h('h2', { class: 'eg-h' }, 'Your sprint reps'), clipList(d.data, { athlete: true, onOpen: (id) => { state.open = id; draw(); }, onCompare: (ids) => { state.compare = ids; draw(); } })),
       Object.keys(d.summary ?? {}).length ? h('div', { class: 'sp-card stack' }, h('h2', { class: 'eg-h' }, 'Across your reps'), summaryBlock(d.summary)) : null));
   };
   draw();
 }
 
-// ---------- The client page's Sprint tab ----------
+// ---------- The client page's Mobile Coach tab ----------
 export function clientSprintPanel(clientId, { api, onOpen }) {
   const box = h('div', { class: 'stack' }, h('p', { class: 'muted' }, 'Loading…'));
   const draw = async () => {
-    const d = await api('GET', `/v1/clients/${clientId}/sprint`);
-    const refs = d.ready ? (await api('GET', '/v1/sprint/references')).kinds : [];
-    fill(box, d.ready ? h('details', { class: 'dp-panel' }, h('summary', { class: 'strong' }, 'Add a clip'), uploadForm({ api, kinds: refs, who: 'staff', start: (b) => api('POST', `/v1/clients/${clientId}/sprint-clips`, b), finish: (id) => api('POST', `/v1/sprint-clips/${id}/done`), autoSave: (id, b) => api('PUT', `/v1/sprint-clips/${id}/auto`, b), onSent: (c) => onOpen(c.id) }))
-      : h('p', { class: 'small muted', style: 'margin:0' }, 'Sprint clips use the private clips bucket. Set it up in Settings → Backups & jobs (Form-check videos) to add clips.'),
-    clipList(d.data, { onOpen, onCompare: (ids) => { location.hash = `#/sprint/compare?ids=${ids.join(',')}`; } }),
-    summaryBlock(d.summary),
-    h('h3', { class: 'dp-panel-title' }, 'Lift analysis'), clientLiftsPanel(clientId, { api }));
+    const [d, l] = await Promise.all([api('GET', `/v1/clients/${clientId}/sprint`), api('GET', `/v1/clients/${clientId}/lift-analyses`)]);
+    fill(box, mobileCoach({ api, prefix: '/v1', who: 'staff', pickAthlete: () => clientId,
+      sprint: { ready: d.ready, start: (b) => api('POST', `/v1/clients/${clientId}/sprint-clips`, b), finish: (id) => api('POST', `/v1/sprint-clips/${id}/done`), autoSave: (id, b) => api('PUT', `/v1/sprint-clips/${id}/auto`, b), onSent: (c) => onOpen(c.id) },
+      onSaved: (a) => { location.hash = `#/sprint/lifts/${a.id}`; } }),
+    h('h3', { class: 'dp-panel-title' }, 'Movement checks'), liftList(l.data, { onOpen: (aid) => { location.hash = `#/sprint/lifts/${aid}`; } }),
+    h('h3', { class: 'dp-panel-title' }, 'Sprint clips'), clipList(d.data, { onOpen, onCompare: (ids) => { location.hash = `#/sprint/compare?ids=${ids.join(',')}`; } }),
+    summaryBlock(d.summary));
   };
   draw().catch((e) => fill(box, h('div', { class: 'empty' }, e.message)));
   return box;
 }
 
-// ---------- The coach's Sprint section (#/sprint) ----------
+// ---------- The coach's Mobile Coach section (#/sprint) ----------
+// One flow at the top (owner's ask: no Lift analysis, Lift library or References tabs), then the sprint clips to review
+// and the movement checks. The lift library and the sprint references are still there for the owner's numbers, linked
+// at the foot of the page.
 export async function viewSprintCoach(main, id, { api, header, role }) {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
-  if (id === 'compare') { fill(main, header('Compare reps', 'Line the same position up across reps or athletes.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Mobile Coach')), compareView({ api, prefix: '/v1', ids: (q.get('ids') ?? '').split(',').filter(Boolean), title: false })); return; }
+  const back = h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Mobile Coach');
+  if (id === 'compare') { fill(main, header('Compare reps', 'Line the same position up across reps or athletes.', back), compareView({ api, prefix: '/v1', ids: (q.get('ids') ?? '').split(',').filter(Boolean), title: false })); return; }
   if (id === 'references') return referencesView(main, { api, header, role });
-  if (id === 'lifts') return viewLiftsCoach(main, { api, header, role, id: location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[2] || null });
   if (id === 'lift-library') return liftLibraryView(main, { api, header, role });
+  if (id === 'lifts') {
+    const lid = location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[2] || null;
+    if (lid) { fill(main, header('Movement check', null, back), await liftAnalysisView({ api, prefix: '/v1', id: lid, staff: true, onRemoved: () => { location.hash = '#/sprint'; } })); return; }
+    location.hash = '#/sprint'; return;
+  }
   if (id) { fill(main, header('Sprint analysis', null, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'All clips')), await sprintViewer({ api, prefix: '/v1', id, editable: true, onRemoved: () => { location.hash = '#/sprint'; } })); return; }
   const status = q.get('status') ?? 'waiting', kind = q.get('kind') ?? '', segment = q.get('segment') ?? '';
-  const [d, refs, athletes] = await Promise.all([api('GET', `/v1/sprint-clips?${new URLSearchParams({ ...(status !== 'all' ? { status } : {}), ...(kind ? { kind } : {}), ...(segment ? { segment } : {}) })}`), api('GET', '/v1/sprint/references'), api('GET', '/v1/athletes')]);
+  const [d, checks, athletes] = await Promise.all([api('GET', `/v1/sprint-clips?${new URLSearchParams({ ...(status !== 'all' ? { status } : {}), ...(kind ? { kind } : {}), ...(segment ? { segment } : {}) })}`), api('GET', '/v1/lift-analyses?limit=60'), api('GET', '/v1/athletes')]);
   const go = (ch) => { const n = new URLSearchParams({ status, kind, segment, ...ch }); for (const [k, val] of [...n]) if (!val) n.delete(k); location.hash = `#/sprint?${n}`; };
   const who = h('input', { class: 'dp-input', list: 'sp-athletes', placeholder: 'Start typing a name', autocomplete: 'off' });
   const dl = h('datalist', { id: 'sp-athletes' }, athletes.data.map((a) => h('option', { value: `${a.name}${a.athlete_id ? ` (${a.athlete_id})` : ''}` })));
   const pickId = () => { const a = athletes.data.find((x) => `${x.name}${x.athlete_id ? ` (${x.athlete_id})` : ''}` === who.value.trim()); if (!a) throw new Error('Pick the athlete from the list first.'); return a.client_id; };
-  let chosen = null;
-  const add = d.ready ? h('details', { class: 'dp-panel' }, h('summary', { class: 'strong' }, 'Add a clip for an athlete'),
-    h('div', { class: 'stack' }, field('Athlete', h('div', null, who, dl)),
-      uploadForm({ api, kinds: refs.kinds, who: 'staff', start: (b) => { chosen = pickId(); return api('POST', `/v1/clients/${chosen}/sprint-clips`, b); }, finish: (cid) => api('POST', `/v1/sprint-clips/${cid}/done`), autoSave: (cid, b) => api('PUT', `/v1/sprint-clips/${cid}/auto`, b), onSent: (c) => { location.hash = `#/sprint/${c.id}`; } })))
-    : h('div', { class: 'test-banner' }, 'Sprint clips go to the private clips bucket. Set it up first: Settings → Backups & jobs → Form-check videos.');
-  fill(main, header('Mobile Coach', 'Clips of top speed, acceleration and change of direction. Mark the positions, see the angles and timing, send it back.',
-    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--primary', href: '#/sprint/lifts' }, 'Lift analysis'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lift-library' }, 'Lift library'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/references' }, 'References'))),
-    add,
-    h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' },
-      ...[['waiting', `To review${d.waiting ? ` (${d.waiting})` : ''}`], ['reviewed', 'Sent'], ['all', 'All']].map(([k, label]) => h('button', { type: 'button', class: 'sp-pos', 'aria-pressed': status === k ? 'true' : 'false', onClick: () => go({ status: k }) }, label)),
-      h('span', { class: 'grow' }),
-      select([['', 'Every kind'], ...Object.entries(KIND_LABEL)], { value: kind, 'aria-label': 'Kind', onChange: (e) => go({ kind: e.target.value }) }),
-      select([['', 'Any distance'], ...SEGMENTS], { value: segment, 'aria-label': 'Distance', onChange: (e) => go({ segment: e.target.value }) })),
-    clipList(d.data, { showName: true, onOpen: (cid) => { location.hash = `#/sprint/${cid}`; }, onCompare: (ids) => { location.hash = `#/sprint/compare?ids=${ids.join(',')}`; } }));
+  fill(main, header('Mobile Coach', 'Choose the exercise, read the cues, film it: the app tracks the joints through the movement and pictures the key moments.'),
+    h('div', { class: 'dp-panel' }, mobileCoach({ api, prefix: '/v1', who: 'staff', athleteField: field('Athlete', h('div', null, who, dl)), pickAthlete: pickId,
+      sprint: { ready: d.ready, start: (b) => api('POST', `/v1/clients/${pickId()}/sprint-clips`, b), finish: (cid) => api('POST', `/v1/sprint-clips/${cid}/done`), autoSave: (cid, b) => api('PUT', `/v1/sprint-clips/${cid}/auto`, b), onSent: (c) => { location.hash = `#/sprint/${c.id}`; } },
+      onSaved: (a) => { location.hash = `#/sprint/lifts/${a.id}`; } })),
+    h('div', { class: 'dp-panel stack-tight' }, h('h3', { class: 'dp-panel-title' }, 'Sprint clips'),
+      h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' },
+        ...[['waiting', `To review${d.waiting ? ` (${d.waiting})` : ''}`], ['reviewed', 'Sent'], ['all', 'All']].map(([k, label]) => h('button', { type: 'button', class: 'sp-pos', 'aria-pressed': status === k ? 'true' : 'false', onClick: () => go({ status: k }) }, label)),
+        h('span', { class: 'grow' }),
+        select([['', 'Every kind'], ...Object.entries(KIND_LABEL)], { value: kind, 'aria-label': 'Kind', onChange: (e) => go({ kind: e.target.value }) }),
+        select([['', 'Any distance'], ...SEGMENTS], { value: segment, 'aria-label': 'Distance', onChange: (e) => go({ segment: e.target.value }) })),
+      clipList(d.data, { showName: true, onOpen: (cid) => { location.hash = `#/sprint/${cid}`; }, onCompare: (ids) => { location.hash = `#/sprint/compare?ids=${ids.join(',')}`; } })),
+    h('div', { class: 'dp-panel stack-tight' }, h('h3', { class: 'dp-panel-title' }, 'Movement checks'), liftList(checks.data, { showName: true, onOpen: (aid) => { location.hash = `#/sprint/lifts/${aid}`; } })),
+    h('p', { class: 'small muted' }, 'What the grades are measured against: ', h('a', { href: '#/sprint/lift-library' }, 'how each lift is judged'), ' · ', h('a', { href: '#/sprint/references' }, 'sprint references'), role === 'owner' ? ' (yours to change)' : ''));
 }
 
 // ---------- References (owner edits; coaches read) ----------

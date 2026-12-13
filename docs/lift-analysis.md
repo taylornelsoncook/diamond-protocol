@@ -14,6 +14,17 @@ What the lift analysis does, where each number comes from, how sure we are, and 
 4. **Ratings:** on target, borderline, fix, variant (a different version of the lift, e.g. a push press read as a strict press), note. A value within the measuring error of a line is called "borderline, within the measuring error", never a fix.
 5. **Score per rep:** 100 − 4 × weight per borderline − 10 × weight per fix. The report gives a verdict, what each rep showed, what works, how it was measured and the three things to work on next session.
 
+## Mobile Coach (December 13 rebuild)
+
+The owner asked for one flow instead of the Lift analysis / Lift library / References tabs: pick any exercise (the whole exercise library plus the sprint tests), read its cues, label and choose the video, place the joint markers (head, shoulders, elbows, wrists, hips, knees, ankles), track them through the clip, and see pictures of the key moments.
+
+- **Markers, then tracking.** On one clear frame the pose model places the 13 markers and the person drags any that are off (or taps them all). From that frame each marker is followed both ways with pyramidal Lucas–Kanade optical flow (the same tracker as the sprint evaluator's Track my taps). Where the flow loses a marker (blur, an arm crossing the body) the model's point in that frame takes over when it is confident, so a marker is never guessed. The pyramid now blurs (1 4 6 4 1) before each halving and uses 4 levels: without that, a point moving 20 px a frame (a fast rep at 30 fps) was lost.
+- **Key moments.** Each lift lists the moments worth a picture and what each view can measure there. Back squat, bottom: hip below the knee in cm (+ = below parallel), thigh from level, knee, hip, torso and shin angles, heels, bar over midfoot; from the front: hip shift (with which way), knees vs feet, shoulder tilt. **Hip shift needs a front or back video;** a side-on clip says so on every picture.
+- **Any exercise.** An exercise that isn't one of the 25 lifts is matched by name ("Barbell Back Squat" is graded as a back squat) or else analysed by its movement tag (squat, hinge, push, pull, lunge, jump, other): the joints are measured at the start, the far point and the finish, and nothing is graded because there's no researched norm for it.
+- **Pictures stay on the device.** They are drawn in the browser on the video's own frames. Saving keeps the numbers and the joints at each key moment (as fractions of the picture), so a saved check redraws stick figures; no photo or video is ever stored (the owner's rule for clips of minors).
+- **Phones.** The model is MediaPipe's WebAssembly build with SIMD: Safari runs it from iOS 16.4 (iPhone 8 and newer can update to that). Speed is the practical limit: an older phone reads a few frames a second, so a 10-second clip can take minutes. The page times one frame first, reads fewer frames on a slow phone and says so. The owner chose to tell iPhone 13 and older that it may be slow or not run; a web page can't read the iPhone model, so this is a notice for everyone plus a hard banner only where the tracker can't run at all.
+- **Not yet checked on real footage.** The flow was run end to end in Chromium on a made-up clip; accuracy on a real squat (about 3 to 6° side-on for hips and knees) still needs the owner's own test video.
+
 ## The 25 lifts
 
 Olympic: snatch, power snatch, hang snatch, hang power snatch, clean, power clean, hang clean, hang power clean, push press, push jerk, split jerk.

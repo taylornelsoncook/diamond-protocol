@@ -44,8 +44,9 @@ test('flat patches and points leaving the frame are lost; the forward–backward
   const g = flatCorner(textured(0, 0)), a = pyramid(g, W, H), b = pyramid(flatCorner(textured(2, 1)), W, H);
   assert.deepEqual(trackPoint(a, b, [15, 15]), { pt: null, ok: false }, 'no texture under the window');
   assert.ok(trackPoint(a, b, [100, 80]).ok, 'the textured part still tracks');
-  const edge = trackPoint(pyramid(textured(0, 0), W, H), pyramid(textured(-30, 0), W, H), [8, 60]);
-  assert.equal(edge.ok, false, 'the point would leave the frame');
+  // a point that would leave the frame: the window reads the repeated edge, so the forward–backward check is what drops it
+  const edge = trackPoints(pyramid(textured(0, 0), W, H), pyramid(textured(-30, 0), W, H), { hip: [8, 60] });
+  assert.equal(edge.hip, null, 'the point would leave the frame');
   const pts = trackPoints(a, b, { hip: [100, 80], knee: [15, 15], none: null });
   assert.ok(pts.hip && Math.abs(pts.hip[0] - 102) < 0.5 && Math.abs(pts.hip[1] - 81) < 0.5);
   assert.equal(pts.knee, null); assert.equal(pts.none, null);

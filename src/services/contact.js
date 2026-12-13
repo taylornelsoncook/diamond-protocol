@@ -1,21 +1,18 @@
-import { newId, v, notFound, badRequest, conflict } from '../util.js';
+import { newId, v, notFound, badRequest, conflict, normalizePhone } from '../util.js';
 import { getSetting } from './families.js';
 import { sendEmail } from './mail.js';
-import { sendText, normalizePhone, numberStopped, smsMode } from './sms.js';
-import { getLead, leadScope, logActivity, emailFooter, emailBlock, textBlock, moveStage, STAGE_LABELS, SOURCE_LABELS, LOST_REASONS, US_MOBILE } from './leads.js';
+import { getLead, leadScope, logActivity, emailFooter, emailBlock, moveStage, STAGE_LABELS, SOURCE_LABELS, LOST_REASONS, US_MOBILE } from './leads.js';
 
-// Contact with leads and families (CRM, version 45): notes and calls logged by staff, one-to-one emails and texts from
-// the lead page and the client profile with editable templates, and the timeline of everything that happened.
+// Contact with leads and families (CRM, version 45): notes and calls logged by staff, one-to-one emails from the lead
+// page and the client profile with editable templates, and the timeline of everything that happened. (Texting was
+// removed, owner decision December 13 2026; texts sent before then still show on the timelines.)
 // - Emails go only to addresses that haven't asked us to stop (email_optouts, which covers every lead and parent with
 //   that address) and end with the business's address and a one-press stop link (/u/<token>).
-// - Texts go to a lead only when they said texts are OK (texts_ok) on a US mobile that hasn't texted STOP; to a family
-//   only to parents who turned texts on in the parent portal (and haven't replied STOP). Every text says how to stop.
 // - The timeline shows payments to the owner only, and a coach sees only the leads the owner gave them.
 
 const biz = (ctx) => getSetting(ctx, 'business_name');
 const first = (name) => String(name ?? '').trim().split(/\s+/)[0] || 'there';
 const CALL_OUTCOMES = { reached: 'Reached them', voicemail: 'Left a voicemail', no_answer: 'No answer' };
-export const TEXT_MAX = 480;
 const EMAIL_MAX = 10000;
 
 // ---------- Templates ----------
@@ -23,9 +20,6 @@ const DEFAULT_TEMPLATES = [
   ['email', 'Thanks for asking', 'Training for {athlete}', 'Hi {first_name},\n\nThanks for asking about training for {athlete}. The best next step is a free evaluation: we see where {athlete} is today and suggest a plan. Pick a time that works here: {book_link}\n\nAny questions, just reply to this email.\n\n{my_name}\n{business}'],
   ['email', 'After the evaluation', 'Next steps for {athlete}', 'Hi {first_name},\n\nIt was great to meet {athlete}. Here is what we suggest next, and how to get started: {join_link}\n\nReply with any questions.\n\n{my_name}\n{business}'],
   ['email', 'Checking in', 'Still thinking about training?', 'Hi {first_name},\n\nJust checking in about training for {athlete}. If now isn\'t the right time, no problem: reply and let us know what would help.\n\n{my_name}\n{business}'],
-  ['text', 'Quick hello', null, 'Hi {first_name}, it\'s {my_name} from {business}. Thanks for asking about training for {athlete}! When is a good time for a quick call?'],
-  ['text', 'Book a time', null, 'Hi {first_name}, here is where to book {athlete}\'s free evaluation: {book_link}'],
-  ['text', 'Evaluation reminder', null, 'Hi {first_name}, a reminder about {athlete}\'s evaluation with us. Reply here with any questions.']
 ];
 export function listTemplates(ctx) {
   if (getSetting(ctx, 'crm_templates_seeded') !== 'yes') {
@@ -34,14 +28,13 @@ export function listTemplates(ctx) {
       ctx.db.run(`INSERT INTO settings (key, value) VALUES ('crm_templates_seeded', 'yes') ON CONFLICT(key) DO UPDATE SET value = 'yes'`);
     });
   }
-  return { data: ctx.db.all('SELECT * FROM message_templates ORDER BY channel, sort, name'), placeholders: PLACEHOLDERS };
+  return { data: ctx.db.all("SELECT * FROM message_templates WHERE channel = 'email' ORDER BY sort, name"), placeholders: PLACEHOLDERS };
 }
 const PLACEHOLDERS = { '{first_name}': 'The parent\'s first name', '{athlete}': 'The athlete\'s first name', '{my_name}': 'Your name', '{business}': 'Your business name', '{book_link}': 'Your Book now page', '{join_link}': 'Family sign-up page' };
 function templateInput(body, cur = {}) {
-  const channel = v.oneOf(body.channel ?? cur.channel, 'channel', ['email', 'text']);
-  const out = { channel, name: v.str(body.name ?? cur.name, 'name', { max: 80 }), body: v.str(body.body ?? cur.body, 'body', { max: channel === 'text' ? TEXT_MAX : EMAIL_MAX }) };
-  out.subject = channel === 'email' ? v.str(body.subject ?? cur.subject, 'subject', { max: 150 }) : null;
-  return out;
+  const channel = v.oneOf(body.channel ?? cur.channel ?? 'email', 'channel', ['email']);
+  return { channel, name: v.str(body.name ?? cur.name, 'name', { max: 80 }), body: v.str(body.body ?? cur.body, 'body', { max: EMAIL_MAX }),
+    subject: v.str(body.subject ?? cur.subject, 'subject', { max: 150 }) };
 }
 export function createTemplate(ctx, body) {
   listTemplates(ctx);
@@ -51,7 +44,7 @@ export function createTemplate(ctx, body) {
 }
 export function updateTemplate(ctx, id, body) {
   const cur = ctx.db.get('SELECT * FROM message_templates WHERE id = ?', id);
-  if (!cur) throw notFound('Template');
+  if (!cur || cur.channel !== 'email') throw notFound('Template');
   const t = templateInput({ ...body, channel: cur.channel }, cur);
   ctx.db.run('UPDATE message_templates SET name = ?, subject = ?, body = ?, updated_at = ? WHERE id = ?', t.name, t.subject, t.body, ctx.now(), id);
   return ctx.db.get('SELECT * FROM message_templates WHERE id = ?', id);
@@ -74,21 +67,10 @@ function messageFrom(ctx, body, channel, who) {
     if (!t) throw notFound('Template');
     subject ??= t.subject; text ??= t.body;
   }
-  const out = { body: fillTemplate(ctx, v.str(text, 'message (body)', { max: channel === 'text' ? TEXT_MAX : EMAIL_MAX }), who) };
+  const out = { body: fillTemplate(ctx, v.str(text, 'message (body)', { max: EMAIL_MAX }), who) };
   if (channel === 'email') out.subject = fillTemplate(ctx, v.str(subject, 'subject', { max: 150 }), who);
   return out;
 }
-// A text as it goes out: the business name first, and how to stop at the end.
-export function textWithStop(ctx, body) {
-  const name = biz(ctx);
-  let t = body.trim();
-  if (!t.toLowerCase().startsWith(name.toLowerCase())) t = `${name}: ${t}`;
-  if (!/\bSTOP\b/i.test(t)) t = `${t} Reply STOP to stop.`;
-  return t;
-}
-const TEST_NOTE = 'Texting isn\'t connected yet, so the text was saved in API & integrations → Texts, not sent.';
-const textNote = (ctx, r) => (r.status === 'logged' ? TEST_NOTE : r.status === 'held' ? r.error : r.status === 'failed' ? `The text service refused it: ${r.error}` : null);
-
 // ---------- Leads ----------
 export function logLeadActivity(ctx, id, body, { user } = {}) {
   const l = getLead(ctx, id, { user });
@@ -114,19 +96,6 @@ export async function emailLead(ctx, id, body, { user } = {}) {
   if (l.status === 'new') moveStage(ctx, l, 'contacted', { user, reason: 'Emailed', byName: user?.name ?? 'API' });
   return { id: act.id, status: sent.status, sent_to: l.email, note: sent.status === 'logged' ? 'Email isn\'t connected yet, so the email was saved in the outbox, not sent.' : sent.error ?? null, lead: getLead(ctx, l.id, { user }) };
 }
-export async function textLead(ctx, id, body, { user } = {}) {
-  const l = getLead(ctx, id, { user });
-  const block = textBlock(ctx, l);
-  if (block) throw conflict(block);
-  const m = messageFrom(ctx, body, 'text', { parentName: l.parent_name, athleteName: l.athlete_name, user });
-  const out = textWithStop(ctx, m.body);
-  const r = await sendText(ctx, { to: l.phone, body: out, kind: 'crm', familyId: l.family_id ?? null });
-  const act = logActivity(ctx, { leadId: l.id, familyId: l.family_id, clientId: l.client_id, kind: 'text', outcome: r.status, body: out, sentTo: normalizePhone(l.phone), user });
-  ctx.db.run('UPDATE leads SET last_contacted_at = ? WHERE id = ?', ctx.now(), l.id);
-  if (l.status === 'new') moveStage(ctx, l, 'contacted', { user, reason: 'Texted', byName: user?.name ?? 'API' });
-  return { id: act.id, status: r.status, mode: smsMode(ctx), note: textNote(ctx, r), text: out, lead: getLead(ctx, l.id, { user }) };
-}
-
 // ---------- Families (from the client profile) ----------
 function familyOf(ctx, clientId) {
   const c = ctx.db.get('SELECT id, name, family_id, email, phone FROM clients WHERE id = ?', String(clientId));
@@ -140,14 +109,13 @@ export function logClientActivity(ctx, clientId, body, { user } = {}) {
   const text = v.str(body.body, kind === 'call' ? 'what you talked about (body)' : 'note (body)', { max: 4000, optional: kind === 'call' });
   return { id: logActivity(ctx, { familyId: c.family_id, clientId: c.id, kind, outcome, body: text, user }).id };
 }
-// Who in a family can get an email or text: the parent picked (guardian_id) or, by default, the primary parent (emails)
-// or every parent who turned texts on (texts). An athlete without a family is emailed at their own address.
+// Who in a family can get an email: the parent picked (guardian_id) or, by default, the primary parent. An athlete without a family is emailed at their own address.
 function recipientsOf(ctx, c, guardianId) {
-  if (!c.family_id) return [{ name: c.name, email: c.email, phone: c.phone, texts: false, guardian_id: null }];
-  const gs = ctx.db.all('SELECT id, name, email, phone, sms_opt_in_at, sms_opt_out_at, is_primary FROM guardians WHERE family_id = ? ORDER BY is_primary DESC, created_at', c.family_id);
+  if (!c.family_id) return [{ name: c.name, email: c.email, phone: c.phone, guardian_id: null }];
+  const gs = ctx.db.all('SELECT id, name, email, phone, is_primary FROM guardians WHERE family_id = ? ORDER BY is_primary DESC, created_at', c.family_id);
   const list = guardianId ? gs.filter((g) => g.id === String(guardianId)) : gs;
   if (guardianId && !list.length) throw notFound('Parent');
-  return list.map((g) => ({ name: g.name, email: g.email, phone: g.phone, texts: !!g.sms_opt_in_at && !g.sms_opt_out_at, guardian_id: g.id }));
+  return list.map((g) => ({ name: g.name, email: g.email, phone: g.phone, guardian_id: g.id }));
 }
 export async function emailClient(ctx, clientId, body, { user } = {}) {
   const c = familyOf(ctx, clientId);
@@ -161,29 +129,13 @@ export async function emailClient(ctx, clientId, body, { user } = {}) {
   ctx.db.run('UPDATE lead_activity SET outcome = ? WHERE id = ?', sent.status, act.id);
   return { id: act.id, status: sent.status, sent_to: to.email, note: sent.status === 'logged' ? 'Email isn\'t connected yet, so the email was saved in the outbox, not sent.' : sent.error ?? null };
 }
-export async function textClient(ctx, clientId, body, { user } = {}) {
-  const c = familyOf(ctx, clientId);
-  const all = recipientsOf(ctx, c, body.guardian_id);
-  const phones = [...new Set(all.filter((g) => g.texts).map((g) => normalizePhone(g.phone)).filter((p) => p && !numberStopped(ctx, p)))];
-  if (!phones.length) throw conflict(c.family_id ? `${body.guardian_id ? 'This parent hasn\'t' : 'Nobody in the family has'} turned texts on (or they replied STOP). Parents turn texts on in the Athlete app's Family tab.` : 'Texts go to parents who turned them on in the Athlete app. This athlete has no family.');
-  const m = messageFrom(ctx, body, 'text', { parentName: all[0]?.name, athleteName: c.name, user });
-  const out = textWithStop(ctx, m.body);
-  const results = [];
-  for (const p of phones) results.push(await sendText(ctx, { to: p, body: out, kind: 'crm', familyId: c.family_id }));
-  const worst = results.find((r) => r.status !== 'sent' && r.status !== 'logged') ?? results[0];
-  const act = logActivity(ctx, { familyId: c.family_id, clientId: c.id, kind: 'text', outcome: worst.status, body: out, sentTo: phones.join(', '), user });
-  return { id: act.id, status: worst.status, sent_to: phones, mode: smsMode(ctx), note: textNote(ctx, worst), text: out };
-}
-// What the contact panel needs to offer email and text: each parent, whether they can be emailed or texted and why not.
+// What the contact panel needs to offer email: each parent, and whether they can be emailed (and why not).
 export function contactOptions(ctx, clientId) {
   const c = familyOf(ctx, clientId);
   return {
     recipients: recipientsOf(ctx, c).map((r) => {
-      const phone = normalizePhone(r.phone);
-      return { guardian_id: r.guardian_id, name: r.name, email: r.email, email_block: emailBlock(ctx, r.email),
-        text_block: !c.family_id ? 'Texts go to parents who turned them on in the Athlete app.' : !r.texts ? 'Hasn\'t turned texts on in the Athlete app.' : !phone || numberStopped(ctx, phone) ? 'Replied STOP to our texts.' : null };
-    }),
-    text_max: TEXT_MAX, sms_mode: smsMode(ctx)
+      return { guardian_id: r.guardian_id, name: r.name, email: r.email, email_block: emailBlock(ctx, r.email) };
+    })
   };
 }
 

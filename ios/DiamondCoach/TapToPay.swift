@@ -9,7 +9,7 @@ import StripeTerminal
 ///   3. The client taps their card or phone; Stripe authorizes it.
 ///   4. The app asks the server to sync, and the server confirms the result with Stripe before recording it.
 ///
-/// Written against Stripe Terminal iOS SDK 5.x. If Xcode flags a delegate method name after an SDK update,
+/// Written against Stripe Terminal iOS SDK 6.x (project.yml pins 6.0.0 and up; 5.x named these delegate methods tapToPayReader(...)). If Xcode flags a delegate method name after an SDK update,
 /// accept its suggested fix; the flow does not change.
 @MainActor
 final class TapToPay: NSObject, ObservableObject {

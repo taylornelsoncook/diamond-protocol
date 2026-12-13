@@ -20,7 +20,7 @@ settings:
 packages:
   StripeTerminal:
     url: https://github.com/stripe/stripe-terminal-ios
-    from: 5.0.0
+    from: 6.0.0
 targets:
   DiamondProtocol:
     type: application

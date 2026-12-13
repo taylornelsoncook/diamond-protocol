@@ -655,7 +655,7 @@ export function review(ctx, id, body = {}, user) {
   if (!a.marked) throw badRequest('Mark at least one position before sending the analysis.');
   ctx.db.run(`UPDATE sprint_clips SET status = 'reviewed', review_note = ?, reviewed_at = ?, reviewed_by = ?, reviewed_by_name = ?, seen_at = NULL WHERE id = ?`, note, ctx.now(), user?.id ?? null, user?.name ?? null, id);
   const t = a.timing, bits = [a.grade ? `grade ${a.grade}` : null, t.contact_s ? `ground contact ${Math.round(t.contact_s * 1000)} ms` : null, t.step_length_m ? `${t.step_length_m} m a step` : null].filter(Boolean);
-  sendMessage(ctx, { clientId: clip.client_id }, { body: `Sprint analysis, ${KINDS[clip.kind].label.toLowerCase()}${bits.length ? ` (${bits.join(', ')})` : ''}: ${note ?? 'Open the Sprint tab in your app to see each position.'}` }, user);
+  sendMessage(ctx, { clientId: clip.client_id }, { body: `Sprint analysis, ${KINDS[clip.kind].label.toLowerCase()}${bits.length ? ` (${bits.join(', ')})` : ''}: ${note ?? 'Open the Mobile Coach tab in your app to see each position.'}` }, user);
   emit(ctx, 'sprint_clip.reviewed', { sprint_clip_id: id, client_id: clip.client_id, client_name: clip.client_name, kind: clip.kind, grade: a.grade, coach_name: user?.name ?? null });
   return getClip(ctx, id);
 }

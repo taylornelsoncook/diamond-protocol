@@ -285,7 +285,7 @@ function notifyAthlete(ctx, c, subject, text, { tab = null } = {}) {
   const base = ctx.publicUrl ?? '';
   const biz = getSetting(ctx, 'business_name');
   try { pushNotify(ctx, c.id, { title: subject, body: text.split('\n').filter(Boolean).slice(-1)[0] ?? '', url: `/app${tab ? `#${tab}` : ''}`, kind: 'message' }); } catch (e) { console.error('push:', e.message); }   // the phone, when it's subscribed (push.js)
-  if (c.family_id) notifyFamily(ctx, c.family_id, subject, `${text}\n\nSee it in the parent portal: ${base}/client\n\n${biz}`);
+  if (c.family_id) notifyFamily(ctx, c.family_id, subject, `${text}\n\nSee it in the Athlete app: ${base}/client\n\n${biz}`);
   if (c.email) sendEmail(ctx, { to: c.email, subject, sensitive: true, text: `${text}\n\nOpen your app: ${base}/app?token=${c.access_token}${tab ? `#${tab}` : ''}\n\n${biz}` }).catch(() => {});
 }
 const staffName = (actor) => actor?.name ?? actor?.label ?? 'Your coach';
@@ -615,7 +615,7 @@ function lockedCourses(ctx, clientId) {
   return new Set(paid.filter((id) => !open.has(id)));
 }
 function requireOpen(ctx, clientId, l) {
-  if (l.course_id && lockedCourses(ctx, clientId).has(l.course_id)) throw conflict('This lesson is part of a course for sale. A parent can buy it on the Programs tab of the parent portal.');
+  if (l.course_id && lockedCourses(ctx, clientId).has(l.course_id)) throw conflict('This lesson is part of a course for sale. A parent can buy it on the Programs tab of the Athlete app.');
   const before = orderGate(ctx, l, doneSet(ctx, clientId));
   if (before) { const e = new HttpError(409, 'locked', `Finish "${before.title}" first. This course goes in order.`); e.details = { locked_by: before.id }; throw e; }
 }
@@ -865,7 +865,7 @@ function assignableItem(ctx, body) {
   const item = kind === 'lesson' ? getLesson(ctx, String(body.lesson_id)) : getCourse(ctx, String(body.course_id));
   if (!item.published) throw conflict(`Publish "${item.title}" before assigning it. Athletes only see published ${kind}s.`);
   const forParents = kind === 'course' ? item.audience === 'parents' : !!item.course_id && ctx.db.get(`SELECT 1 FROM courses WHERE id = ? AND audience = 'parents'`, item.course_id);
-  if (forParents || (kind === 'lesson' && item.category === 'parent')) throw conflict(`"${item.title}" is for parents. It shows in the parent portal on its own, so there's nothing to assign.`);
+  if (forParents || (kind === 'lesson' && item.category === 'parent')) throw conflict(`"${item.title}" is for parents. It shows in the Athlete app on its own, so there's nothing to assign.`);
   if (kind === 'lesson' && item.category === 'coach') throw conflict(`"${item.title}" is coach's education, for staff and the public page. Athletes don't see it, so it can't be assigned.`);
   if (kind === 'course' && !item.lessons.some((l) => l.published)) throw conflict(`"${item.title}" has no published lessons yet. Add or publish a lesson before assigning it.`);
   return { item, kind };
@@ -1109,7 +1109,7 @@ function remindAthletes(ctx, items, actor) {
     const subject = list.length === 1 ? `Reminder: ${firstName(c)} has "${list[0].assignment.title}" to finish` : `Reminder: ${firstName(c)} has ${list.length} lessons to finish`;
     const text = `${coach} sent a reminder. ${firstName(c)} still has this to finish:\n\n${lines}`;
     if (to.athlete) sendEmail(ctx, { to: to.athlete, subject, sensitive: true, text: `${text}\n\nOpen your app: ${base}/app?token=${c.access_token}#education\n\n${biz}` }).catch(() => {});
-    for (const email of to.parents) sendEmail(ctx, { to: email, subject, text: `${text}\n\nSee it in the parent portal: ${base}/client\n\n${biz}` }).catch(() => {});
+    for (const email of to.parents) sendEmail(ctx, { to: email, subject, text: `${text}\n\nSee it in the Athlete app: ${base}/client\n\n${biz}` }).catch(() => {});
     for (const { assignment: x } of list) ctx.db.run('INSERT INTO lesson_reminders (id, assignment_id, client_id, sent_by, sent_at) VALUES (?, ?, ?, ?, ?)', newId('lrem'), x.id, c.id, actor?.id ?? null, ctx.now());
     reminded.push({ id: c.id, name: c.name });
   }

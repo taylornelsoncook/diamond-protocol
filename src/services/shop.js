@@ -82,7 +82,7 @@ export function setForSale(ctx, kind, id, body = {}) {
   v.oneOf(kind, 'kind', KINDS);
   const row = kind === 'program' ? ctx.db.get('SELECT * FROM programs WHERE id = ?', id) : ctx.db.get('SELECT * FROM courses WHERE id = ?', id);
   if (!row) throw notFound(kind === 'program' ? 'Program' : 'Course');
-  if (kind === 'course' && row.audience === 'parents') throw conflict('Parent courses are free in the parent portal. Only athlete courses can be sold.');
+  if (kind === 'course' && row.audience === 'parents') throw conflict('Parent courses are free in the Athlete app. Only athlete courses can be sold.');
   if (kind === 'program' && row.kind !== 'program') throw conflict('A template can\'t be sold. Start a program from it first.');
   const on = body.for_sale === undefined ? !!row.for_sale : body.for_sale === true;
   const price = body.price_cents === undefined ? row.price_cents : body.price_cents === null || body.price_cents === '' ? null : Number(body.price_cents);
@@ -194,7 +194,7 @@ async function buyNow(ctx, guardian, client, kind, body) {
   const biz = getSetting(ctx, 'business_name');
   const where = kind === 'program' ? 'is in' : 'is unlocked in the Education tab of';
   sendEmail(ctx, { to: guardian.email, subject: `${item.title} is ready for ${first(c.name)}`,
-    text: `Hi ${first(guardian.name)},\n\nThanks for buying ${item.title}. It ${where} ${first(c.name)}'s app now:\n${ctx.publicUrl ?? ''}/app?token=${c.access_token}\n\nThat link is just for ${first(c.name)}, so keep it private. You can follow along from the parent portal too.\n\n${money(sale.amount_cents)} was charged to the card ending ${payer.card_last4 ?? ''}${sale.fee_cents ? ` (${money(item.price_cents)} plus a ${money(sale.fee_cents)} ${(sale.fee_label ?? 'card processing fee').toLowerCase()})` : ''}.\n\n${biz}` }).catch(() => {});
+    text: `Hi ${first(guardian.name)},\n\nThanks for buying ${item.title}. It ${where} ${first(c.name)}'s app now:\n${ctx.publicUrl ?? ''}/app?token=${c.access_token}\n\nThat link is just for ${first(c.name)}, so keep it private. You can follow along from the Athlete app too.\n\n${money(sale.amount_cents)} was charged to the card ending ${payer.card_last4 ?? ''}${sale.fee_cents ? ` (${money(item.price_cents)} plus a ${money(sale.fee_cents)} ${(sale.fee_label ?? 'card processing fee').toLowerCase()})` : ''}.\n\n${biz}` }).catch(() => {});
   return { purchase: { id, kind, item_id: item.id, title: item.title, amount_cents: item.price_cents, status: 'active' }, sale_id: sale.id };
 }
 
@@ -212,7 +212,7 @@ function startTrial(ctx, guardian, client, item, payer) {
   const biz = getSetting(ctx, 'business_name'), tz = getSetting(ctx, 'timezone');
   const total = item.price_cents + (item.fee_cents ?? 0);
   sendEmail(ctx, { to: guardian.email, subject: `${first(c.name)}'s free trial of ${item.title} has started`,
-    text: `Hi ${first(guardian.name)},\n\n${item.title} is in ${first(c.name)}'s app now:\n${ctx.publicUrl ?? ''}/app?token=${c.access_token}\n\nThat link is just for ${first(c.name)}, so keep it private. You can follow along from the parent portal too.\n\nThe trial is free for ${item.trial_days} days. On ${niceDate(ends, tz)} we charge ${money(total)} to the card ending ${payer.card_last4 ?? ''}${item.fee_cents ? ` (${money(item.price_cents)} plus a ${money(item.fee_cents)} card processing fee)` : ''}, unless you end the trial first in the parent portal (Programs tab).\n\n${biz}` }).catch(() => {});
+    text: `Hi ${first(guardian.name)},\n\n${item.title} is in ${first(c.name)}'s app now:\n${ctx.publicUrl ?? ''}/app?token=${c.access_token}\n\nThat link is just for ${first(c.name)}, so keep it private. You can follow along from the Athlete app too.\n\nThe trial is free for ${item.trial_days} days. On ${niceDate(ends, tz)} we charge ${money(total)} to the card ending ${payer.card_last4 ?? ''}${item.fee_cents ? ` (${money(item.price_cents)} plus a ${money(item.fee_cents)} card processing fee)` : ''}, unless you end the trial first in the Athlete app (Programs tab).\n\n${biz}` }).catch(() => {});
   return { purchase: { id, kind: 'program', item_id: item.id, title: item.title, amount_cents: item.price_cents, status: 'trial', trial_ends_at: ends }, trial: true };
 }
 // A parent ends a trial before it's charged: the program closes in the app, nothing is owed. Only their own family's.
@@ -285,12 +285,12 @@ async function chargeTrial(ctx, b) {
   if (tries >= TRIAL_TRIES) {
     endTrial(ctx, b, 'canceled', { by: 'unpaid' });
     if (guardian?.email) sendEmail(ctx, { to: guardian.email, subject: `${b.title} has closed for ${first(b.client_name)}`,
-      text: `Hi ${first(guardian.name)},\n\nWe couldn't charge the card on file for ${b.title} (${why}) after the free trial, so the program has closed in ${first(b.client_name)}'s app. Nothing is owed.\n\nTo pick it back up, add a working card in the parent portal (Family tab) and buy it from the Programs tab${item ? ` for ${money(item.price_cents)}` : ''}.\n\n${biz}` }).catch(() => {});
+      text: `Hi ${first(guardian.name)},\n\nWe couldn't charge the card on file for ${b.title} (${why}) after the free trial, so the program has closed in ${first(b.client_name)}'s app. Nothing is owed.\n\nTo pick it back up, add a working card in the Athlete app (Family tab) and buy it from the Programs tab${item ? ` for ${money(item.price_cents)}` : ''}.\n\n${biz}` }).catch(() => {});
     for (const o of ctx.db.all(`SELECT email FROM users WHERE role = 'owner' AND active = 1`)) sendEmail(ctx, { to: o.email, subject: `${b.client_name}'s trial of ${b.title} ended unpaid`,
       text: `${b.client_name}'s free trial of ${b.title} ended and the family's card couldn't be charged ${TRIAL_TRIES} days running (${why}). The program has closed in their app and the family was told. Their client page has the details.\n\n${biz}` }).catch(() => {});
     return 'closed';
   }
   if (guardian?.email) sendEmail(ctx, { to: guardian.email, subject: `We couldn't charge your card for ${b.title}`,
-    text: `Hi ${first(guardian.name)},\n\nThe free trial of ${b.title} ended, but we couldn't charge the card on file (${why}). ${first(b.client_name)} keeps the program for now; we'll try again tomorrow, and after ${TRIAL_TRIES} tries the program closes.\n\nUpdate the card in the parent portal (Family tab): ${ctx.publicUrl ?? ''}/client\n\n${biz}` }).catch(() => {});
+    text: `Hi ${first(guardian.name)},\n\nThe free trial of ${b.title} ended, but we couldn't charge the card on file (${why}). ${first(b.client_name)} keeps the program for now; we'll try again tomorrow, and after ${TRIAL_TRIES} tries the program closes.\n\nUpdate the card in the Athlete app (Family tab): ${ctx.publicUrl ?? ''}/client\n\n${biz}` }).catch(() => {});
   return 'failed';
 }

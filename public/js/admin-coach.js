@@ -401,7 +401,7 @@ async function textsTab(box, ctx) {
       const modeText = { test: 'No text service is connected, so texts stay here and are not sent. Add your Twilio settings on the server to start sending.',
         restricted: `Sending through Twilio, but only to ${r.only_to}. Everything else is held here.`, live: 'Sending through Twilio.' };
       const phone = input({ type: 'tel', placeholder: '(512) 555-0100', 'aria-label': 'Send a test text to', style: 'max-width:220px' });
-      fill(box, panel('Texts', { subtitle: 'Every text sent to parents, and their replies. Parents turn texts on in the parent portal and can reply STOP at any time.' },
+      fill(box, panel('Texts', { subtitle: 'Every text sent to parents, and their replies. Parents turn texts on in the Athlete app and can reply STOP at any time.' },
         h('p', { class: 'small', style: `margin:0;color:${r.mode === 'test' ? 'var(--amber)' : 'var(--green-bright)'}` }, modeText[r.mode] ?? ''),
         r.mode === 'test' ? null : h('div', { class: 'row wrap', style: 'gap:8px' }, phone, btn('Send test text', (e) => busy(e.currentTarget, async () => { await post('/v1/texts/test', { to: phone.value }); toast('Test text sent.'); draw(); ctx.refreshStrip(); }), 'secondary')),
         r.mode === 'test' ? pretendReply(() => { draw(); ctx.refreshStrip(); }) : null,
@@ -822,7 +822,7 @@ function jobsPulldown(jobs) {
 }
 function requestsPanel(requests) {
   const openReqs = requests.data.filter((r) => r.status === 'open');
-  return panel('Data requests', { subtitle: openReqs.length ? 'Parents asking for their family\'s data to be deleted. Check with your accountant what payment records you must keep; the app keeps them without names.' : 'Parents can download their own data from the portal. Deletion requests appear here.' },
+  return panel('Data requests', { subtitle: openReqs.length ? 'Parents asking for their family\'s data to be deleted. Check with your accountant what payment records you must keep; the app keeps them without names.' : 'Parents can download their own data from the Athlete app. Deletion requests appear here.' },
     requests.data.length ? requests.data.slice(0, 20).map((r) => h('div', { class: 'list-item', style: 'flex-wrap:wrap' },
       h('div', { class: 'grow stack-tight', style: 'min-width:240px' }, h('span', { class: 'strong' }, `${r.family_name ?? 'Family'}: ${r.kind === 'delete' ? 'delete account' : 'copy of data'}`),
         h('span', { class: 'small muted' }, `${r.requested_by.split(' <')[0]} · ${ago(r.created_at)}${r.note ? ` · "${r.note}"` : ''}${r.resolution ? ` · ${r.resolution}` : ''}`)),

@@ -1,4 +1,4 @@
-{ "name": "Diamond Protocol", "short_name": "Diamond Protocol", "start_url": "/client", "display": "standalone", "background_color": "#000000", "theme_color": "#000000",
+{ "name": "Diamond Protocol-Athlete", "short_name": "DP Athlete", "description": "One app for athletes and parents: workouts, booking, progress and the family account.", "start_url": "/client", "display": "standalone", "background_color": "#000000", "theme_color": "#000000",
   "icons": [{ "src": "/brand/mark.png", "sizes": "any", "type": "image/png" }],
   "shortcuts": [
     { "name": "Book a session", "short_name": "Book", "url": "/client?tab=book" },

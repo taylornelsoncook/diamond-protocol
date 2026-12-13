@@ -4,7 +4,7 @@ import { createEngage, ENGAGE_TABS, tabIcon, engageDots } from './engage-view.js
 import { dataSummary } from './dataimport-ui.js';
 import { wearablesBlock, wearableReturnNotice } from './wearables-ui.js';
 import { formChecksBlock } from './formchecks-ui.js';
-import { timelineBlock } from './timeline-ui.js';
+import { SECTIONS, APP_FRAME_SECTIONS, ATHLETE_APP } from './athlete-sections.js';
 import { feedBlock } from './feed-ui.js';
 import { gamesBlock } from './games-ui.js';
 wearableReturnNotice();
@@ -229,8 +229,9 @@ function renderSignIn() {
     catch (x) { err.textContent = x.message; }
   }); } },
     h('img', { src: '/brand/logo.png', alt: 'Diamond Protocol. Built under pressure.', style: 'width:180px;align-self:center' }),
+    h('div', { class: 'dp-label', style: 'text-align:center' }, ATHLETE_APP),
     h('h1', { class: 'p-title', style: 'text-align:center' }, 'Sign in'),
-    h('p', { class: 'muted', style: 'text-align:center' }, 'Parents and athletes: use the email your coach has on file. We can email you a code, or use your password if you set one.'),
+    h('p', { class: 'muted', style: 'text-align:center' }, 'One app for athletes and parents: use the email your coach has on file. We can email you a code, or use your password if you set one.'),
     field('Email', email),
     field('Password (optional)', password),
     h('label', { class: 'row small', style: 'gap:10px;min-height:44px' }, remember, h('span', null, 'Remember my email on this phone')),
@@ -279,7 +280,7 @@ let subtabs = null;
 function drawSubtabs() {
   if (!subtabs?.isConnected) return;
   const a = athlete(), dots = a ? engageDots(a.engagement) : {};
-  fill(subtabs, [['overview', 'Overview'], ['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Mobile Coach'], ['profile', 'Profile'], ['timeline', 'Timeline'], ...ENGAGE_TABS, ['parents', 'For parents']].map(([k, label]) => h('button', { type: 'button', class: 'p-subtab', 'aria-current': state.homeTab === k ? 'page' : null, onClick: () => { state.homeTab = k; if (k === 'parents') parentReader = null; render(); } },
+  fill(subtabs, [['overview', 'Overview'], ...SECTIONS, ['parents', 'For parents']].map(([k, label]) => h('button', { type: 'button', class: 'p-subtab', 'aria-current': state.homeTab === k ? 'page' : null, onClick: () => { state.homeTab = k; if (k === 'parents') parentReader = null; render(); } },
     label, dots[k] ? [h('span', { class: 'eg-tab-dot', 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, k === 'education' ? ' (new reading)' : ' (new message)')] : null)));
   const cur = subtabs.querySelector('[aria-current]');
   if (cur) subtabs.scrollLeft = cur.offsetLeft + cur.offsetWidth - subtabs.clientWidth > 0 ? cur.offsetLeft - 16 : 0;   // keep the chosen tab in view on narrow phones
@@ -288,17 +289,11 @@ async function viewHome(main) {
   subtabs = h('nav', { class: 'p-subtabs', 'aria-label': 'Home sections' });
   if (state.homeTab === 'parents') return viewParentEd(main);
   if (state.homeTab === 'overview' || !state.me.athletes.length) return viewOverview(main);
-  if (state.homeTab === 'workout') return viewWorkout(main);
-  if (state.homeTab === 'team') return viewWorkout(main, 'team');   // the app's Team tab: the athlete's groups, attendance, sprint bests and the board
-  if (state.homeTab === 'sprint') return viewWorkout(main, 'sprint');   // the app's Mobile Coach tab: pick an exercise, its cues, film it (mobile-coach.js)
-  if (state.homeTab === 'profile') return viewWorkout(main, 'profile');   // the app's Profile tab: coming up, maxes, games, form checks, the sign-in and devices
-  if (state.homeTab === 'timeline') {   // everything the athlete did, newest first (the same lines the coach sees)
-    const a = athlete();
-    fill(main, top('Timeline'), subtabs, athleteChips(() => render()), h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, `Everything ${a.name.split(' ')[0]} did`), h('p', { class: 'dp-panel-sub' }, 'Workouts, results once a testing day is shared, maxes, sprint reps, form checks, check-ins, sessions, badges and reading, newest first.'),
-      timelineBlock((p) => get(p.replace(/^\/portal\/api\//, '')), `/portal/api/athletes/${a.id}/timeline`)));
-    drawSubtabs();
-    return;
-  }
+  // The same sections an athlete sees, in the same order (athlete-sections.js). Workout, Team, Sprint and Profile are the
+  // athlete's own app for the chosen athlete; Accountability, Performance and Education are drawn here from the same view.
+  // The timeline lives on Profile, as it does for the athlete.
+  if (state.homeTab === 'timeline') state.homeTab = 'profile';
+  if (APP_FRAME_SECTIONS.includes(state.homeTab)) return viewWorkout(main, state.homeTab);
   const a = athlete(), eng = engageFor(a);
   const where = h('div', { class: 'eg-view' });
   fill(main, top(ENGAGE_TABS.find(([k]) => k === state.homeTab)[1]), subtabs, athleteChips(() => render()), where);
@@ -322,8 +317,13 @@ function viewWorkout(main, tab = 'workout') {
   const a = athlete();
   const src = `/app?athlete=${encodeURIComponent(a.id)}&embed=1${tab === 'workout' ? '' : `#${tab}`}`;
   const frame = h('iframe', { class: 'p-frame', src, title: `${a.first_name ?? a.name}'s ${tab}`, 'data-athlete': a.id, style: `height:${Math.max(420, (frameHeights.get(a.id) ?? 0) + 8)}px` });
-  fill(main, top(tab === 'profile' ? 'Profile' : tab === 'team' ? 'Team' : tab === 'sprint' ? 'Mobile Coach' : 'Workout'), subtabs, athleteChips(() => render()),
-    h('p', { class: 'small muted', style: 'margin:0' }, tab === 'profile' ? `Everything about ${a.first_name ?? a.name}: what's coming up, maxes, games, form checks, your sign-in and the devices signed in. ` : tab === 'sprint' ? `Pick an exercise, read its cues and film ${a.first_name ?? a.name}: the app tracks the joints and pictures the key moments, on this device. ` : tab === 'team' ? `${a.first_name ?? a.name}'s groups: attendance, sprint bests and the team board, where you can write to the coach too. ` : `${a.first_name ?? a.name}'s program, logged under Athlete ID ${a.athlete_id ?? '…'}. `, h('a', { href: src.replace('&embed=1', ''), target: '_blank', rel: 'noopener' }, 'Open full screen')),
+  const name = a.first_name ?? a.name;
+  const lead = { profile: `Everything about ${name}: the timeline, what's coming up, maxes, games, form checks, your sign-in and the devices signed in. `,
+    team: `${name}'s groups: attendance, sprint bests and the team board, where you can write to the coach too. `,
+    sprint: `Pick an exercise, read its cues and film ${name}: the app tracks the joints and pictures the key moments, on this device. Sprint reps go to the coach. `,
+    workout: `${name}'s program, logged under Athlete ID ${a.athlete_id ?? '…'}. ` }[tab];
+  fill(main, top(SECTIONS.find(([k]) => k === tab)?.[1] ?? 'Workout'), subtabs, athleteChips(() => render()),
+    h('p', { class: 'small muted', style: 'margin:0' }, lead, h('a', { href: src.replace('&embed=1', ''), target: '_blank', rel: 'noopener' }, 'Open full screen')),
     frame);
   drawSubtabs();
 }
@@ -454,7 +454,7 @@ function addToCalendar(ev) {
   const where = [ev.location_name, ev.address].filter(Boolean).join(', ');
   const esc = (s) => String(s ?? '').replace(/([,;\\])/g, '\\$1').replace(/\n/g, '\\n');
   const apple = () => {
-    const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Diamond Protocol//Parent portal//EN', 'BEGIN:VEVENT', `UID:${ev.uid}@diamondprotocol`, `DTSTAMP:${icsTime(new Date().toISOString())}`, `DTSTART:${icsTime(ev.starts_at)}`, `DTEND:${icsTime(ev.ends_at)}`,
+    const text = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Diamond Protocol//Athlete app//EN', 'BEGIN:VEVENT', `UID:${ev.uid}@diamondprotocol`, `DTSTAMP:${icsTime(new Date().toISOString())}`, `DTSTART:${icsTime(ev.starts_at)}`, `DTEND:${icsTime(ev.ends_at)}`,
       `SUMMARY:${esc(ev.title)}`, `LOCATION:${esc(where)}`, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
     const url = URL.createObjectURL(new Blob([text], { type: 'text/calendar' }));
     const a = h('a', { href: url, download: 'session.ics' }); document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -1218,7 +1218,7 @@ function signInPanel() {
 // strip of sections above and the bar below), with their app in the frame. Home holds the app's sections; Progress is
 // its Performance tab; Family is the sign-in, the devices and Sign out. Booking and payments are a parent's, so an
 // athlete who should see them is made the family's account holder (Add a parent with their own email).
-const ATHLETE_TABS = [['workout', 'Workout'], ['team', 'Team'], ['profile', 'Profile'], ['sprint', 'Mobile Coach'], ['accountability', 'Accountability'], ['performance', 'Performance'], ['education', 'Education']];
+const ATHLETE_TABS = SECTIONS;   // the same strip as a parent's, without Overview and For parents
 function renderAthleteHome() {
   const s = state.session;
   if (!['home', 'progress', 'family'].includes(state.tab)) state.tab = 'home';
@@ -1231,7 +1231,7 @@ function renderAthleteHome() {
   } else {
     const strip = h('nav', { class: 'p-subtabs', 'aria-label': 'Sections' }, ATHLETE_TABS.map(([k, label]) => h('button', { type: 'button', class: 'p-subtab', 'aria-current': which === k ? 'page' : null, onClick: () => { state.homeTab = k; state.tab = 'home'; render(); } }, label)));
     const src = `/app?embed=1${which === 'workout' ? '' : `#${which}`}`;
-    fill(main, head(state.tab === 'progress' ? 'Progress' : 'Home'), state.tab === 'progress' ? null : strip,
+    fill(main, head(state.tab === 'progress' ? 'Progress' : SECTIONS.find(([k]) => k === which)?.[1] ?? 'Home'), state.tab === 'progress' ? null : strip,
       h('iframe', { class: 'p-frame', src, title: `Your ${which}`, 'data-athlete': 'me', style: `height:${Math.max(520, (frameHeights.get('me') ?? 0) + 8)}px` }),
       h('p', { class: 'small muted', style: 'margin:0' }, h('a', { href: '/app', target: '_blank', rel: 'noopener' }, 'Open full screen')));
   }

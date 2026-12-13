@@ -93,7 +93,7 @@ const INFO = {
   'spots.offered': ['Open spots (or a trial offer) in a class are emailed to families.', { ...S, families: 8, spots_left: 3 }],
   'progress_note.approved': ['A progress note for parents is approved.', { note_id: 'note_sample', client_id: 'cli_sample', testing_session_id: 'tsn_sample' }],
   'session.messaged': ['Staff email the families booked in a session.', { ...S, families: 9, by: 'Head Coach' }],
-  'subscription.change_requested': ['A parent asks to switch plans, pause or cancel a membership in the parent portal (nothing changes until the owner does it).', { request_id: 'mrq_sample', ...C, kind: 'pause', plan_name: 'Performance membership', requested_plan_name: null, guardian_name: 'Maria Lopez' }],
+  'subscription.change_requested': ['A parent asks to switch plans, pause or cancel a membership in the Athlete app (nothing changes until the owner does it).', { request_id: 'mrq_sample', ...C, kind: 'pause', plan_name: 'Performance membership', requested_plan_name: null, guardian_name: 'Maria Lopez' }],
   'client.merged': ['The owner merges two profiles of one athlete (the other Athlete ID keeps finding this one).', { ...C, athlete_id: 'AVALOP2026', merged_client_id: 'cli_sample2', merged_athlete_id: 'AVALOP2026-2' }],
   'progression.suggested': ['Two workouts hit every set at the top of the range: a step up is suggested for the coach.', { progression_id: 'prog_sample', ...C, exercise_id: 'ex_sample', exercise_name: 'Back squat', kind: 'weight', amount: 10, by: null }],
   'progression.approved': ['A coach approves a step (or one is added by hand, or approved automatically).', { progression_id: 'prog_sample', ...C, exercise_id: 'ex_sample', exercise_name: 'Back squat', kind: 'weight', amount: 10, by: 'Head Coach' }],

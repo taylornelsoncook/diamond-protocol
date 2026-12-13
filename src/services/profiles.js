@@ -67,7 +67,7 @@ export function tryClaim(ctx, { code, name, birthDate, familyId, guardian, field
   if (!changed) return { open: 'in_family', client: c };                                          // someone else claimed it a moment ago
   audit(ctx, { actor_type: 'parent', actor_id: guardian?.id ?? null, actor_name: guardian?.name ?? null, action: 'claim profile by Athlete ID', target: c.id, status: 200 });
   emit(ctx, 'client.claimed', { client_id: c.id, client_name: c.name, athlete_id: c.athlete_id, family_id: familyId, guardian_name: guardian?.name ?? null });
-  tellOwners(ctx, `${c.name} joined a family with their Athlete ID`, `${guardian?.name ?? 'A parent'} added ${c.name} (${c.athlete_id}) to their family using the Athlete ID, with a matching name and birthday. ${first(c.name)}'s team profile, results and attendance stay on the one profile, and the parents can see them in the portal now.\n\nNot right? Open ${first(c.name)}'s client page: ${ctx.publicUrl ?? ''}/#/clients/${c.id}`);
+  tellOwners(ctx, `${c.name} joined a family with their Athlete ID`, `${guardian?.name ?? 'A parent'} added ${c.name} (${c.athlete_id}) to their family using the Athlete ID, with a matching name and birthday. ${first(c.name)}'s team profile, results and attendance stay on the one profile, and the parents can see them in the Athlete app now.\n\nNot right? Open ${first(c.name)}'s client page: ${ctx.publicUrl ?? ''}/#/clients/${c.id}`);
   return { attached: ctx.db.get('SELECT * FROM clients WHERE id = ?', c.id) };
 }
 // No match: the new athlete was made. The owner is asked to check (only when the ID belongs to a real profile).

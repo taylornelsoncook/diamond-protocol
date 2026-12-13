@@ -118,7 +118,7 @@ export function saveMax(ctx, clientId, body = {}, { by = 'athlete', name = null 
 export function removeMax(ctx, clientId, id, { ownOnly = true } = {}) {
   const r = ctx.db.get('SELECT id, source, session_id FROM perf_results WHERE id = ? AND client_id = ? AND voided = 0', String(id), clientId);
   if (!r) throw notFound('That max');
-  if (ownOnly && (r.session_id || !['athlete', 'parent'].includes(r.source))) throw badRequest('Only a max entered in the app or the portal can be removed here. Ask your coach about the others.');
+  if (ownOnly && (r.session_id || !['athlete', 'parent'].includes(r.source))) throw badRequest('Only a max entered in the Athlete app can be removed here. Ask your coach about the others.');
   if (r.session_id) throw badRequest('That result is from a testing day. Remove it from Testing.');
   voidResult(ctx, r.id);
   return { removed: true, ...maxesFor(ctx, clientId, { parentView: ownOnly }) };

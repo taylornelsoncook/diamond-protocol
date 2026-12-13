@@ -7,6 +7,7 @@ import { sendEmail } from './mail.js';
 import { forgetFamily as forgetWearables } from './wearables.js';
 import { forExport as formChecksOf, removeAllFor as removeFormChecks } from './formchecks.js';
 import { forExport as sprintClipsOf, removeAllFor as removeSprintClips } from './sprint.js';
+import { forExport as liftChecksOf } from './lifts.js';
 import { forExport as progressionsOf } from './progression.js';
 import { forExport as swapsOf } from './live.js';
 import { forExport as groupsOf } from './groups.js';
@@ -122,6 +123,7 @@ export function exportFamily(ctx, familyId) {
       outside_workouts: per(`SELECT started_at, ended_at, minutes, activity, strain, calories, avg_hr, max_hr, source FROM athlete_workouts WHERE client_id = ? ORDER BY started_at`, k.id),
       form_checks: formChecksOf(ctx, k.id),   // the notes around the clips; the clips themselves are removed with the family
       sprint_analyses: sprintClipsOf(ctx, k.id),   // grades, timing and the coach's notes; never the clips
+      lift_checks: liftChecksOf(ctx, k.id),   // what the video analysis measured and the coach's notes; no video is ever kept
       progression_steps: progressionsOf(ctx, k.id),
       exercise_swaps: swapsOf(ctx, k.id),
       ...groupsOf(ctx, k.id),   // groups and group_messages (version 87): the groups the athlete is in and what they wrote on the boards

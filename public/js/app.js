@@ -34,7 +34,7 @@ const get = (p) => api('GET', p), post = (p, b = {}) => api('POST', p, b), patch
 const phoneText = (p) => (/^\+1\d{10}$/.test(p ?? '') ? `(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}` : p);
 const state = { user: null, testMode: false, payments: {} };
 const root = document.getElementById('root');
-const ALL_NAV = [['today', 'Today'], ['schedule', 'Schedule'], ['sell', 'Point of sale'], ['clients', 'Clients'], ['leads', 'Leads'], ['teams', 'Teams'], ['testing', 'Testing'], ['sprint', 'Sprint'], ['billing', 'Billing'], ['programs', 'Programs'], ['education', 'Education'], ['integrations', 'API & integrations'], ['settings', 'Settings']];
+const ALL_NAV = [['today', 'Today'], ['schedule', 'Schedule'], ['sell', 'Point of sale'], ['clients', 'Clients'], ['leads', 'Leads'], ['teams', 'Teams'], ['testing', 'Testing'], ['sprint', 'Mobile Coach'], ['billing', 'Billing'], ['programs', 'Programs'], ['education', 'Education'], ['integrations', 'API & integrations'], ['settings', 'Settings']];
 // Menus follow the role; the server enforces the same rules on every request.
 const NAV_FOR = { owner: null, coach: ['today', 'schedule', 'sell', 'clients', 'leads', 'testing', 'sprint', 'programs', 'education', 'settings'], front_desk: ['today', 'schedule', 'sell', 'clients', 'leads', 'testing', 'programs', 'education', 'settings'] };   // front desk: programs read-only; staff see only the exercise library in Settings
 let NAV = ALL_NAV;
@@ -130,6 +130,7 @@ function renderLogin() {
     });
   } },
     h('img', { src: '/brand/logo.png', alt: 'Diamond Protocol. Built under pressure.' }),
+    h('div', { class: 'dp-label', style: 'text-align:center' }, 'Diamond Protocol-Coach'),
     field('Email', email), pwf.el, err, submit,
     btn('Forgot your password?', () => forgotForm(root, email.value, () => renderLogin()), 'ghost'));
   fill(root, h('div', { class: 'login' }, form));
@@ -596,7 +597,7 @@ function teamFeedPanel() {
   const staff = state.user.role !== 'front_desk';
   const api = { get: (q) => get(`/v1/feed${q}`), post: (p, b) => post(`/v1/feed${p}`, b), del: (p) => del(`/v1/feed${p}`) };
   const block = feedBlock(api, { staff: true, canPost: staff, onPost: (reload) => feedPostDialog(null, reload), onEdit: staff ? (p, reload) => feedPostDialog(p, reload) : null, limit: 8,
-    empty: staff ? 'Nothing posted yet. Post a note for everyone, a team or a program: athletes and parents see it in the app and the portal.' : 'Nothing posted yet.' });
+    empty: staff ? 'Nothing posted yet. Post a note for everyone, a team or a program: athletes and parents see it in the Athlete app.' : 'Nothing posted yet.' });
   return panel('Team feed', { subtitle: 'Posts to everyone, a team or a program. Athletes and parents fist-bump and comment; a pinned post shows on the weight-room screen until it unpins.' }, block);
 }
 // The prepaid balance's history: every deposit, sale, refund and adjustment on the family's (or the athlete's) account.
@@ -986,7 +987,7 @@ async function viewClient(main, id) {
     h('div', { class: 'form-grid' }, field('Full name', f.name), field(fam ? 'Athlete email (optional)' : 'Email', f.email), field(fam ? 'Athlete phone (optional)' : 'Phone', f.phone), field('Birthday', f.birth_date)),
     h('div', { class: 'form-grid' }, field('Athlete ID', f.athlete_id, 'Connects every result, file and device to this athlete.'), field('Sex', f.sex, 'Only used for growth-spurt estimates.'), field('Trains', f.training_type, 'Hybrid: at the facility and on their own with the app. Shown under their name.')),
     h('div', { class: 'form-grid' }, field('Sport', f.sport), field('Position', f.position), field('School', f.school), field('Grad year', f.grad_year)),
-    field('Medical notes', f.medical_notes, 'Allergies, injuries, conditions. Parents can update these in the portal.'),
+    field('Medical notes', f.medical_notes, 'Allergies, injuries, conditions. Parents can update these in the Athlete app.'),
     h('div', { class: 'form-grid' }, field('Emergency contact', f.emergency_name), field('Emergency phone', f.emergency_phone)),
     field('Profile note', f.notes, 'One short note every staff member sees here. For dated notes, use Staff notes.'),
     h('div', { class: 'row wrap' }, saveBtn, discardBtn, unsaved),
@@ -1074,7 +1075,7 @@ async function viewClient(main, id) {
         h('a', { class: 'dp-btn dp-btn--ghost', href: `mailto:${g.email}` }, 'Email'),
         btn('Edit', edit, 'ghost'),
         btn('Send sign-in email', (e) => busy(e.currentTarget, async () => { const r = await post(`/v1/families/${fam.id}/guardians/${g.id}/welcome`); toast(`Sign-in email sent to ${r.sent_to}.`); }), 'ghost'),
-        role !== 'front_desk' && fam.guardians.length > 1 ? btn('Remove', (e) => { if (confirm(`Remove ${g.name} from the ${fam.name}? Their portal sign-in stops working now.`)) busy(e.currentTarget, async () => { await del(`/v1/families/${fam.id}/guardians/${g.id}`); toast(`${g.name} removed.`); render(); }); }, 'ghost') : null));
+        role !== 'front_desk' && fam.guardians.length > 1 ? btn('Remove', (e) => { if (confirm(`Remove ${g.name} from the ${fam.name}? Their Athlete app sign-in stops working now.`)) busy(e.currentTarget, async () => { await del(`/v1/families/${fam.id}/guardians/${g.id}`); toast(`${g.name} removed.`); render(); }); }, 'ghost') : null));
     const edit = () => {
       const ef = { name: input({ value: g.name, autocomplete: 'off' }), email: input({ type: 'email', value: g.email, autocomplete: 'off' }), phone: input({ type: 'tel', value: g.phone ? phoneText(g.phone) : '', autocomplete: 'off' }) };
       const err = h('div', { class: 'dp-error', role: 'alert' });
@@ -1086,7 +1087,7 @@ async function viewClient(main, id) {
         if (!Object.keys(body).length) return view();
         try {
           const r = await patch(`/v1/families/${fam.id}/guardians/${g.id}`, body);
-          toast(`${ef.name.value.trim().split(' ')[0]}'s details saved.${body.email ? ' Send the sign-in email so they know the new address.' : ''}${r.texts_turned_off ? ' Texts are off for the new number until they turn them on in the portal.' : ''}`);
+          toast(`${ef.name.value.trim().split(' ')[0]}'s details saved.${body.email ? ' Send the sign-in email so they know the new address.' : ''}${r.texts_turned_off ? ' Texts are off for the new number until they turn them on in the Athlete app.' : ''}`);
           render();
         } catch (x) { err.textContent = x.message; }
       }); } },
@@ -1118,7 +1119,7 @@ async function viewClient(main, id) {
       busy(e.currentTarget, async () => { await del(`/v1/families/${fam.id}`, { confirm: typed }); toast('Family data deleted.'); location.hash = '#/clients'; });
     }, 'ghost')) : null;
   const openAdd = hashQuery().get('add') === 'sibling';
-  const familyPanel = fam ? panel(fam.name, { subtitle: fam.waiver.signed ? `Waiver signed ${date(fam.waiver.signed_at)} by ${fam.waiver.signed_by?.split(' <')[0]}` : 'Waiver not signed yet. Parents sign it in the portal before booking.' },
+  const familyPanel = fam ? panel(fam.name, { subtitle: fam.waiver.signed ? `Waiver signed ${date(fam.waiver.signed_at)} by ${fam.waiver.signed_by?.split(' <')[0]}` : 'Waiver not signed yet. Parents sign it in the Athlete app before booking.' },
       ...fam.guardians.map(guardianRow),
       // Photo and video (version 98): what the parent allowed for this athlete; a coach checks it before posting anything.
       h('p', { class: 'small', style: 'margin:0' }, 'Photos and video for ', c.name.split(' ')[0], ': ', h('strong', null, c.media?.summary ?? 'Coaching use only'),
@@ -1160,7 +1161,7 @@ async function viewClient(main, id) {
         if (confirm(`${err.message}\n\n${d.map((x) => `${x.name} (${x.athlete_id}${x.archived ? ', archived' : ''})`).join('\n')}\n\nAdd ${ns.name.value.trim()} as a new athlete anyway?`)) await addSib(false);
       }
     };
-    return panel('Family', { subtitle: `${first} isn't in a family yet. Add a parent so they can sign in to the parent portal and see ${first}'s results and team news, or a sibling.` },
+    return panel('Family', { subtitle: `${first} isn't in a family yet. Add a parent so they can sign in to the Athlete app and see ${first}'s results and team news, or a sibling.` },
       h('form', { class: 'row wrap', style: 'align-items:flex-end', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => {
         if (!np.name.value.trim() || !np.email.value.trim()) throw new Error('Enter the parent\'s name and email.');
         await post(`/v1/clients/${id}/family`, { parent: { name: np.name.value, email: np.email.value, phone: np.phone.value || undefined } });
@@ -1171,7 +1172,7 @@ async function viewClient(main, id) {
       pick ? h('form', { class: 'row wrap', style: 'align-items:flex-end', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => {
         if (!pick.value) throw new Error('Choose the family first.');
         const name = pick.selectedOptions[0].textContent;
-        if (!confirm(`Put ${first} in ${name}? Its parents will see ${first}'s profile, results and messages in the portal.`)) return;
+        if (!confirm(`Put ${first} in ${name}? Its parents will see ${first}'s profile, results and messages in the Athlete app.`)) return;
         await post(`/v1/clients/${id}/family`, { family_id: pick.value }); toast(`${first} is in the family now.`); render();
       }); } }, h('div', { class: 'grow', style: 'min-width:200px' }, field('Or a family you already have', pick)), btn('Put in this family', null, 'ghost', { type: 'submit' })) : null);
   })() : null;
@@ -1281,7 +1282,7 @@ async function viewClient(main, id) {
   // Recovery & sleep: the athlete's wearable (WHOOP, Oura) pulls on its own; nothing is brought in by hand (owner decision).
   const wear = outside ? wearablesBlock({ first, canConnect: ['owner', 'coach'].includes(role), list: async () => ({ ...(await get(`/v1/clients/${id}/wearables`)), providers: (await get('/v1/wearables/status')).providers.filter((p) => p.ready) }),
     connect: (p) => post(`/v1/clients/${id}/wearables/${p}/connect`), disconnect: (w) => del(`/v1/wearables/${w}`), sync: ['owner', 'coach'].includes(role) ? (w) => post(`/v1/wearables/${w}/sync`) : null, afterChange: () => render() }) : null;
-  const outsidePanel = outside ? h('div', { class: 'stack' }, dataSummary(outside, { title: 'Recovery & sleep', empty: `Nothing on file yet. Connect ${first}'s WHOOP or Oura below (parents can too, from the portal).` }),
+  const outsidePanel = outside ? h('div', { class: 'stack' }, dataSummary(outside, { title: 'Recovery & sleep', empty: `Nothing on file yet. Connect ${first}'s WHOOP or Oura below (parents can too, from the Athlete app).` }),
     panel('Linked wearables', { subtitle: 'Recovery, sleep, strain and workouts pulled a few times a day from the athlete\'s own account.' }, wear.el)) : null;
   // Form checks (services/formchecks.js): clips the athlete sent from the app; owners and coaches watch and answer here.
   const canAnswer = ['owner', 'coach'].includes(role);
@@ -1289,7 +1290,7 @@ async function viewClient(main, id) {
     reply: (f, text) => post(`/v1/form-checks/${f}/reply`, { text }), replyVideo: { start: (f, b) => post(`/v1/form-checks/${f}/reply-video`, b), finish: (f) => post(`/v1/form-checks/${f}/reply-video/done`) },
     remove: (f) => del(`/v1/form-checks/${f}`), empty: `${first} hasn't sent a form check yet. In the app, each exercise has a Send a form check button once the private clips bucket is set up (Settings → Backups & jobs).` }) : null;
   // Sprint analysis (services/sprint.js): this athlete's reps, graded; owners and coaches add, mark and send them.
-  const sprintPanel = canAnswer ? panel('Sprint', { subtitle: 'Clips of top speed, acceleration and change of direction, with each position graded and the timing.' }, clientSprintPanel(id, { api, onOpen: (sid) => { location.hash = `#/sprint/${sid}`; } })) : null;
+  const sprintPanel = canAnswer ? panel('Mobile Coach', { subtitle: 'Clips of top speed, acceleration and change of direction, with each position graded and the timing.' }, clientSprintPanel(id, { api, onOpen: (sid) => { location.hash = `#/sprint/${sid}`; } })) : null;
   const formChecksPanel = canAnswer ? panel('Form checks', { subtitle: 'Clips sent from the app. Your answer goes to the athlete as a message too; add a clip of your own if it helps.' }, fcBlock.el) : null;
   // The page's sections as tabs. Each panel is built once above; a tab shows only its own panels, so the page stays
   // short and money stays where the roles rules put it (panels the signed-in role can't have are already null).
@@ -1306,7 +1307,7 @@ async function viewClient(main, id) {
     ['testing', 'Testing', [maxesPanel, barSpeedPanel, perfPanel, eng.targets]],
     ['recovery', 'Recovery & sleep', [outsidePanel]],
     ['form-checks', 'Form checks', [formChecksPanel]],
-    ['sprint', 'Sprint', [sprintPanel]],
+    ['sprint', 'Mobile Coach', [sprintPanel]],
     ['messages', 'Messages', [eng.messages]],
     ['education', 'Education', [eng.education]],
     ['notes', 'Notes', [staffNotesPanel(id, notesList.data)]],
@@ -1323,7 +1324,7 @@ async function viewClient(main, id) {
       h('div', { class: 'row' }, isOwner() ? btn('Tags', () => clientTagsDialog(c), 'ghost', { title: 'Add or take off a profile tag like Legacy' }) : null, canArchive && !c.archived_at ? btn('Archive', archive, 'ghost') : null, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/clients' }, 'All clients'))),
     c.archived_at ? h('div', { class: 'dp-panel row wrap', role: 'note', style: 'gap:12px;align-items:center' }, h('span', { class: 'grow' }, `Archived ${date(c.archived_at)}${c.archived_by ? ` by ${c.archived_by}` : ''}. ${first} is hidden from lists and pickers and gets no automatic emails or texts.`), canArchive ? btn(`Bring ${first} back`, restore, 'primary') : null) : null,
     c.from_import?.needs_finishing ? h('div', { class: 'dp-panel', role: 'note', style: 'border-left:3px solid var(--amber)' }, h('span', { class: 'warn-text' }, `Made from ${c.from_import.source ? `the ${c.from_import.source} upload` : 'a device upload'} on ${new Date(c.from_import.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}, with only the name in the file. Add a parent, contact details and the waiver (Family tab). Until then nobody can sign in and nothing is sent.`)) : null,
-    c.payment_locked ? h('div', { class: 'dp-panel', role: 'note', style: 'border-left:3px solid var(--amber)' }, h('span', { class: 'warn-text' }, `Locked out over a declined membership payment${c.payment_locked.amount_cents != null ? ` (${money(c.payment_locked.amount_cents)})` : ''}${c.payment_locked.athletes.length && !c.payment_locked.athletes.includes(c.name) ? ` for ${c.payment_locked.athletes.join(', ')}` : ''}. The family can only update the card and pay in the parent portal; the app, booking online and self check-in are paused. You can still book and check them in here.`)) : null,
+    c.payment_locked ? h('div', { class: 'dp-panel', role: 'note', style: 'border-left:3px solid var(--amber)' }, h('span', { class: 'warn-text' }, `Locked out over a declined membership payment${c.payment_locked.amount_cents != null ? ` (${money(c.payment_locked.amount_cents)})` : ''}${c.payment_locked.athletes.length && !c.payment_locked.athletes.includes(c.name) ? ` for ${c.payment_locked.athletes.join(', ')}` : ''}. The family can only update the card and pay in the Athlete app; workouts, booking online and self check-in are paused. You can still book and check them in here.`)) : null,
     c.medical_notes ? h('div', { class: 'test-banner', role: 'note' }, `Medical: ${c.medical_notes}`, c.emergency_name || c.emergency_phone ? [' · Emergency: ', c.emergency_name ?? '', ' ', c.emergency_phone ? h('a', { href: telHref(c.emergency_phone), style: 'color:inherit;text-decoration:underline' }, c.emergency_phone) : null] : null) : null,
     pinned.length ? h('div', { class: 'dp-panel stack-tight', role: 'note', style: 'border-left:3px solid var(--green-bright, #7DBA70)' }, pinned.map((n) => h('div', null, h('span', { class: 'dp-label', style: 'margin:0' }, `Pinned · ${n.author_name} · ${date(n.created_at)}${n.coach_only ? ' · Coach only' : ''}`), h('div', { style: 'white-space:pre-wrap' }, n.body)))) : null,
     contactRow || teamsLine ? h('div', { class: 'stack-tight' }, contactRow, teamsLine) : null,
@@ -1541,7 +1542,7 @@ async function viewNewClient(main) {
   const err = h('div', { class: 'dp-error', role: 'alert' });
   const dupBox = h('div', { 'aria-live': 'polite' });
   const submit = btn('Create account', null, 'primary', { type: 'submit' });
-  const parentBox = h('div', { class: 'stack' }, h('div', { class: 'dp-label' }, 'Parent or guardian (pays and signs in to the parent portal)'),
+  const parentBox = h('div', { class: 'stack' }, h('div', { class: 'dp-label' }, 'Parent or guardian (pays and signs in to the Athlete app)'),
     h('div', { class: 'form-grid cols-3' }, field('Parent name', f.pName), field('Parent email', f.pEmail), field('Parent phone', f.pPhone)));
   const athleteBox = h('div', { class: 'stack' },
     h('div', { class: 'form-grid cols-4' }, field('Birthday', f.birth_date), field('Sport', f.sport), field('Position (optional)', f.position), field('Grad year (optional)', f.grad_year)),
@@ -1927,7 +1928,7 @@ async function viewBilling(main) {
   packMonths.addEventListener('change', () => busy(packMonths, async () => { await patch('/v1/settings', { pack_expiry_months: Number(packMonths.value) || 0 }); toast(Number(packMonths.value) ? `Saved. Packs can be used for ${packMonths.value} months from purchase.` : 'Saved. Packs never expire.'); }));
   const packRow = h('div', { class: 'row wrap small', style: 'gap:8px;align-items:center' }, h('span', { class: 'muted' }, 'Session packs expire after:'), packMonths, h('span', { class: 'muted' }, 'months from purchase (0 = never). A membership\'s monthly sessions never carry over on their own; the owner carries them over on the client page.'));
   const lockRow = h('div', { class: 'row wrap small', style: 'gap:8px;align-items:center' }, h('span', { class: 'muted' }, 'Declined payments:'), lockSel,
-    h('span', { class: 'muted' }, 'A locked family can only update the card and pay in the parent portal; the app, online booking and self check-in wait until it\'s paid.'));
+    h('span', { class: 'muted' }, 'A locked family can only update the card and pay in the Athlete app; workouts, online booking and self check-in wait until it\'s paid.'));
   // The card processing fee passed to the payer: off by default, the owner's call, with the caution that surcharge rules differ.
   const feePanel = (() => {
     const places = [['memberships', 'Membership charges'], ['counter', 'Card sales at the counter'], ['pay_links', 'Pay links'], ['store', 'Online store']];
@@ -2978,7 +2979,7 @@ function planForm() {
     if (!f.name.value.trim() || !(cents > 0)) throw new Error('Enter a name and a monthly price.');
     await post('/v1/plans', { name: f.name.value.trim(), price_cents: cents, trial_days: Number(f.trial.value) || 0 });
     return 'Membership added.';
-  }, 'Billed to the saved card every month. It shows on the sale screen and in the parent portal. Change prices in Billing.');
+  }, 'Billed to the saved card every month. It shows on the sale screen and in the Athlete app. Change prices in Billing.');
 }
 function readerForm(locs) {
   const f = { code: input({ placeholder: 'three-words-code', autocapitalize: 'none' }), label: input({ placeholder: 'Front desk', maxlength: '60' }), loc: select(locs.filter((l) => l.active).map((l) => [l.id, l.name])) };
@@ -3310,7 +3311,7 @@ function editSeriesDialog(x, locs, coaches) {
     h('div', { class: 'form-grid cols-3' }, field('Starts', f.time), field('Minutes', f.dur), field('Spots', f.cap, `${x.enrolled?.length ?? x.enrolled_count ?? 0} standing or registered`)),
     h('div', { class: 'form-grid cols-4' }, field('Min age', f.ageMin), field('Max age', f.ageMax), owner ? field('Drop-in ($)', f.dropIn) : null, owner ? field('Registration ($)', f.reg) : null),
     h('div', { class: 'form-grid' }, field('First day', f.start), field('Last day', f.end, ['camp', 'clinic'].includes(x.kind) ? 'Camps and clinics need a last day.' : 'Leave empty for weekly classes that keep going.')),
-    field('Description (parents see this)', f.desc, 'What the class is and who it\'s for, the same on every session. Shown when anyone clicks the class on the schedule, in the portal and on Book now.'),
+    field('Description (parents see this)', f.desc, 'What the class is and who it\'s for, the same on every session. Shown when anyone clicks the class on the schedule, in the Athlete app and on Book now.'),
     dayNotes,
     field('Colour on the schedule', color, 'Picked for the class when it was made; change it here.'));
   teamDialog(`Edit ${x.name}`, body, [{ label: 'Save changes', variant: 'primary', onClick: async () => {
@@ -3633,7 +3634,7 @@ async function viewSchedule(main) {
   }); } },
     h('div', { class: 'form-grid', style: 'grid-template-columns:repeat(auto-fit,minmax(160px,1fr))' }, field('Name', o.name), field('Type', o.kind), field('Coach', o.coach), field('Where', o.loc)),
     h('div', { class: 'form-grid cols-4' }, field('Date', o.date), field('Starts', o.time), field('Minutes', o.dur), field('Spots', o.cap)),
-    field('Description (parents see this)', o.desc, 'Shown when anyone clicks the session on the schedule, in the portal and on Book now. A colour is picked for it.'),
+    field('Description (parents see this)', o.desc, 'Shown when anyone clicks the session on the schedule, in the Athlete app and on Book now. A colour is picked for it.'),
     h('div', { class: 'form-grid' }, isOwner() ? field('Drop-in ($)', o.dropIn) : null, field('Staff note', o.note, 'Why it\'s on, who it\'s for. Families don\'t see it.')),
     h('div', null, btn('Add session', null, 'primary', { type: 'submit' })));
   const onePanel = panel('Add one session', { subtitle: 'A makeup or one-time session that isn\'t part of a weekly class.' }, oneForm);
@@ -3654,7 +3655,7 @@ async function viewSchedule(main) {
       len: input({ type: 'number', value: '60', min: '15', step: '15' }), price: input({ type: 'number', step: '0.01', placeholder: 'Evaluations' }), coach: coachPicker(coaches, coachId !== undefined ? coachId ?? '' : state.user.role === 'coach' ? state.user.id : '', null) };
     const dayBoxes = DAY_NAMES.map((name, i) => h('label', { class: 'row small', style: 'gap:6px;min-height:44px' }, h('input', { type: 'checkbox', value: String(i), checked: i === weekday }), name));
     teamDialog(`Hours on ${DAY_NAMES[weekday]}s from ${hm12(hm)}`, h('div', { class: 'stack' },
-      h('p', { class: 'small muted', style: 'margin:0' }, 'Parents book open times in these hours in the portal, every week. Hours with a coach are blocked by anything that coach leads; hours with no coach by anything at that place.'),
+      h('p', { class: 'small muted', style: 'margin:0' }, 'Parents book open times in these hours in the Athlete app, every week. Hours with a coach are blocked by anything that coach leads; hours with no coach by anything at that place.'),
       h('div', { class: 'form-grid', style: 'grid-template-columns:repeat(auto-fit,minmax(150px,1fr))' }, field('For', a.kind), field('Where', a.loc), field('Coach', a.coach)),
       h('fieldset', { style: 'border:0;padding:0;margin:0' }, h('legend', { class: 'dp-label' }, 'Days'), h('div', { class: 'row wrap', style: 'gap:12px' }, dayBoxes)),
       h('div', { class: 'form-grid', style: 'grid-template-columns:repeat(auto-fit,minmax(120px,1fr))' }, field('From', a.from), field('To', a.to), field('Minutes each', a.len), field('Price ($)', a.price))),
@@ -3720,7 +3721,7 @@ function editSessionDialog(x, locs, coaches, again) {
     h('div', { class: 'form-grid' }, field('Name', f.name), field('Coach', f.coach, x.series_id ? 'A sub for this session.' : null)),
     h('div', { class: 'form-grid cols-4' }, field('Date', f.date), field('Starts', f.time), field('Minutes', f.dur), field('Spots', f.cap, x.waitlist_count ? 'More spots move the waitlist up.' : x.booked_count ? `${x.booked_count} booked` : null)),
     field('Where', f.loc), field('Staff note', f.note, 'Families don\'t see it.'),
-    x.series_id ? (x.description ? h('p', { class: 'small muted', style: 'margin:0' }, `Description (from the class): ${x.description}`) : null) : field('Description (parents see this)', f.desc, 'Shown when anyone clicks the session on the schedule, in the portal and on Book now.'),
+    x.series_id ? (x.description ? h('p', { class: 'small muted', style: 'margin:0' }, `Description (from the class): ${x.description}`) : null) : field('Description (parents see this)', f.desc, 'Shown when anyone clicks the session on the schedule, in the Athlete app and on Book now.'),
     field('Note for this day (parents see this)', f.dayNote, x.series_id ? 'Just this session, under the description. Leave it empty to show the class\'s note for this weekday.' : 'Under the description, when anyone clicks the session.'),
     color ? field('Colour on the schedule', color) : null,
     x.booked_count ? h('label', { class: 'row small', style: 'gap:8px;min-height:44px' }, notify, h('span', null, 'Email booked families if the time or place changes')) : null);
@@ -4099,7 +4100,7 @@ async function viewScheduleSetup(main) {
   };
   const group = (kind, label) => { const rows = av.data.filter((x) => x.kind === kind); return h('div', { class: 'stack-tight' }, h('div', { class: 'dp-label', style: 'margin-top:8px' }, `${label} (${rows.length})`), preview(kind), rows.length ? rows.map(hourRow) : h('p', { class: 'muted', style: 'margin:0' }, 'No hours yet.')); };
   const dayBoxes = DAY_NAMES.map((d, i) => h('label', { class: 'row small', style: 'gap:6px;min-height:44px' }, h('input', { type: 'checkbox', value: String(i) }), d));
-  const hours = panel('Hours for privates and evaluations', { subtitle: 'Parents book open times in the portal. Hours with a coach are blocked by anything that coach leads, anywhere, and by sessions at that place with no coach. Hours with no coach are blocked by anything at that place.' },
+  const hours = panel('Hours for privates and evaluations', { subtitle: 'Parents book open times in the Athlete app. Hours with a coach are blocked by anything that coach leads, anywhere, and by sessions at that place with no coach. Hours with no coach are blocked by anything at that place.' },
     group('private', 'Private training'), group('evaluation', 'Evaluations'),
     !leads() ? null : h('form', { class: 'stack', style: 'border-top:1px solid var(--line-subtle);padding-top:12px;margin-top:12px', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => {
       const weekdays = dayBoxes.map((l) => l.querySelector('input')).filter((i) => i.checked).map((i) => Number(i.value));
@@ -4131,7 +4132,7 @@ async function viewScheduleSetup(main) {
   // Owners: public sign-up, terms and privacy, automatic emails.
   const joinUrl = `${location.origin}/join`;
   const signupToggle = h('input', { type: 'checkbox', checked: settings.public_signup === 'on' });
-  const signupPanel = panel('Family sign-up', { subtitle: 'New families can create their own account, add athletes, agree to your terms and confirm their email. They sign the waiver and add a card in the portal.' },
+  const signupPanel = panel('Family sign-up', { subtitle: 'New families can create their own account, add athletes, agree to your terms and confirm their email. They sign the waiver and add a card in the Athlete app.' },
     h('div', { class: 'row wrap', style: 'gap:12px' }, h('code', { style: 'font-size:15px' }, joinUrl),
       btn('Copy link', async () => { await navigator.clipboard?.writeText(joinUrl).catch(() => {}); toast('Sign-up link copied. Put it on your website, Instagram and a QR code at the facility.'); }, 'secondary'),
       h('a', { class: 'dp-btn dp-btn--ghost', href: '/join', target: '_blank' }, 'Open')),
@@ -4152,7 +4153,7 @@ async function viewScheduleSetup(main) {
     field(`Photo, video and media release (version ${settings.media_release_version ?? 1}${String(settings.media_release_text ?? '[').trim().startsWith('[') ? ', not published yet' : ''})`, mediaBox, 'Not a public page: parents read it on the Family tab and tick, per athlete, which public uses they allow (social media, names, advertising, testimonials, live streams, press). Nothing is ticked until they do, and coaches see each athlete\'s choices on the client page before posting anything.'),
     h('div', { class: 'row wrap', style: 'gap:12px;align-items:center' }, btn('Use the drafted wording', (e) => useDraft(e, 'media_release', mediaBox), 'ghost'),
       btn('Fill every box from the drafts', (e) => fillAllDrafts(e, { waiver, terms, privacy, media_release: mediaBox }), 'ghost'), h('span', { class: 'small muted' }, 'Fills the waiver (above), the terms, the privacy policy and the media release in one go. Then press Save on each panel.')),
-    h('p', { class: 'small muted', style: 'margin:0' }, 'The drafts (docs/legal in the code, with a README for the lawyer) cover the release of liability, medical consent, concussions, the photo policy, the 14-day cancellation policy and training credit, sales tax, cards held by Stripe, 5-year transaction records, children\'s privacy, no selling of data, deletion on request and Colorado law. The card-saving consent sentences are built into the counter, the portal and the pay page.'),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'The drafts (docs/legal in the code, with a README for the lawyer) cover the release of liability, medical consent, concussions, the photo policy, the 14-day cancellation policy and training credit, sales tax, cards held by Stripe, 5-year transaction records, children\'s privacy, no selling of data, deletion on request and Colorado law. The card-saving consent sentences are built into the counter, the Athlete app and the pay page.'),
     h('div', null, btn('Save', (e) => {
       const changed = terms.value !== settings.terms_text || privacy.value !== settings.privacy_text || mediaBox.value !== (settings.media_release_text ?? '');
       if (changed && !confirm('Every parent will be asked to accept the new version before their next booking or purchase. Continue?')) return;
@@ -4167,7 +4168,7 @@ async function viewScheduleSetup(main) {
   const TEXTS = { reminder: 'Reminder the day before a booked session', waitlist: 'When an athlete moves off the waitlist', canceled: 'When you cancel a session', payment_failed: 'When a membership payment doesn\'t go through' };
   const textsOff = new Set((settings.texts_off ?? '').split(',').filter(Boolean));
   const textBoxes = Object.entries(TEXTS).map(([k, label]) => [k, h('input', { type: 'checkbox', checked: !textsOff.has(k) }), label]);
-  const textPanel = panel('Automatic texts', { subtitle: 'Only sent to parents who turn texts on in the parent portal. Every text also appears under API & integrations → Texts.' },
+  const textPanel = panel('Automatic texts', { subtitle: 'Only sent to parents who turn texts on in the Athlete app. Every text also appears under API & integrations → Texts.' },
     textBoxes.map(([, cb, label]) => h('label', { class: 'row small', style: 'gap:8px;min-height:36px' }, cb, h('span', null, label))),
     h('div', null, btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/settings', { texts_off: textBoxes.filter(([, cb]) => !cb.checked).map(([k]) => k) }); toast('Saved.'); }), 'secondary')));
   const digestOn = h('input', { type: 'checkbox', checked: settings.weekly_digest !== 'off' });
@@ -4851,7 +4852,7 @@ async function viewTestingDay(main, id) {
     const note = textarea(day.parent_note ?? '', { rows: '3', 'aria-label': 'Note for families', placeholder: 'Optional. It appears on their report and in the email.' });
     const list = (label, names) => (names.length ? h('p', { class: 'small', style: 'margin:0' }, h('span', { class: 'muted' }, `${label} (${names.length}): `), names.join(', ')) : null);
     teamDialog('Share with parents', h('div', { class: 'stack' },
-      h('p', { style: 'margin:0' }, `${pv.with_results} of ${pv.athletes} ${pv.athletes === 1 ? 'athlete' : 'athletes'} ${pv.with_results === 1 ? 'has' : 'have'} results. They appear in the parent portal, and ${pv.families ? `${pv.families} ${pv.families === 1 ? 'family is' : 'families are'} emailed` : 'no family is emailed'}.`),
+      h('p', { style: 'margin:0' }, `${pv.with_results} of ${pv.athletes} ${pv.athletes === 1 ? 'athlete' : 'athletes'} ${pv.with_results === 1 ? 'has' : 'have'} results. They appear in the Athlete app, and ${pv.families ? `${pv.families} ${pv.families === 1 ? 'family is' : 'families are'} emailed` : 'no family is emailed'}.`),
       list('No results yet, not shared', pv.without_results), list('No parent email, not emailed', pv.no_email),
       field('A note for families', note)),
       [{ label: pv.families ? `Share and email ${pv.families} ${pv.families === 1 ? 'family' : 'families'}` : 'Share without emails', variant: 'primary', onClick: async () => {
@@ -5372,7 +5373,7 @@ async function viewImport(main) {
     body = h('div', { class: 'grid grid-2' },
       panel('1. Get the template', { subtitle: 'One row per athlete. Kids get a parent email (siblings share one, and become one family); adults paying for themselves get their own email.' },
         h('div', { class: 'row wrap' }, btn('Download Excel', (e) => busy(e.currentTarget, () => download('/v1/client-import/template')), 'primary'), btn('Download CSV', (e) => busy(e.currentTarget, () => download('/v1/client-import/template?format=csv')), 'ghost')),
-        h('p', { class: 'small muted' }, 'Memberships and cards aren\'t imported: families add their own card in the parent portal, and you can start memberships from each profile.')),
+        h('p', { class: 'small muted' }, 'Memberships and cards aren\'t imported: families add their own card in the Athlete app, and you can start memberships from each profile.')),
       panel('2. Upload it', { subtitle: 'The whole sheet is checked first. If anything is wrong, nothing is imported and you\'ll see what to fix.' },
         field('File (Excel or CSV)', file),
         h('div', null, btn('Check the sheet', (e) => busy(e.currentTarget, async () => {

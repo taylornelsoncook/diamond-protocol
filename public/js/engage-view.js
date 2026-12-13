@@ -423,7 +423,7 @@ export function createEngage({ api, audience = 'athlete', onData = () => {} }) {
         const isOpen = openCourses.has(c.id) || !!q;
         const next = nextIn(c);
         const body = h('div', { id: `eg-c-${c.id}`, hidden: !isOpen }, c.description ? h('p', { class: 'small muted', style: 'margin-bottom:8px' }, c.description) : null,
-          c.locked ? h('p', { class: 'small', style: 'margin:0 0 8px' }, parent ? `This course is for sale. Buy it on the Programs tab to unlock it for ${name()}.` : 'This course is for sale. A parent can buy it on the Programs tab of the parent portal, or ask your coach.') : null,
+          c.locked ? h('p', { class: 'small', style: 'margin:0 0 8px' }, parent ? `This course is for sale. Buy it on the Programs tab to unlock it for ${name()}.` : 'This course is for sale. A parent can buy it on the Programs tab of the Athlete app, or ask your coach.') : null,
           !c.locked && next && !q ? h('div', { style: 'margin-bottom:8px' }, btn(c.done ? `Continue: ${next.title}` : 'Start course', () => openLesson(next.id), 'outline')) : null,
           h('div', { class: 'eg-list' }, lessons.map(lessonRow)));
         return h('div', { class: 'dp-panel eg-course' },

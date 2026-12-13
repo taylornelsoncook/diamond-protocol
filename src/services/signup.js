@@ -42,7 +42,7 @@ export async function startSignup(ctx, body, ip) {
   const parent = { name: v.str(body.parent?.name, 'your name', { max: 120 }), email: v.email(body.parent?.email, 'your email'), phone: v.str(body.parent?.phone, 'phone', { max: 40, optional: true }) ?? undefined };
   const athletes = Array.isArray(body.athletes) ? body.athletes : [];
   if (!athletes.length) throw badRequest('Add at least one athlete.');
-  if (athletes.length > MAX_ATHLETES) throw badRequest(`Add up to ${MAX_ATHLETES} athletes here; add more later from the parent portal.`);
+  if (athletes.length > MAX_ATHLETES) throw badRequest(`Add up to ${MAX_ATHLETES} athletes here; add more later from the Athlete app.`);
   const kids = athletes.map(athleteInput);
   const names = kids.map((k) => k.name.trim().toLowerCase().replace(/\s+/g, ' '));
   if (new Set(names).size < names.length) throw badRequest('Two athletes have the same name. Use a middle initial or nickname to tell them apart.');

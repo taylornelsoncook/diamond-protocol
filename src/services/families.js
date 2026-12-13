@@ -430,8 +430,8 @@ export async function setPassword(ctx, who, body = {}) {
   if (who.guardian) ctx.db.run('UPDATE guardians SET password_hash = ?, password_set_at = ? WHERE id = ?', hash, now, who.guardian.id);
   if (who.client) ctx.db.run('UPDATE clients SET password_hash = ?, password_set_at = ? WHERE id = ?', hash, now, who.client.id);
   const person = who.guardian ?? who.client;
-  await sendEmail(ctx, { to: person.email, subject: `Your ${getSetting(ctx, 'business_name')} portal password was ${hadPassword(who) ? 'changed' : 'set'}`,
-    text: `Hi ${person.name.split(' ')[0]},\n\nA password was just ${hadPassword(who) ? 'changed' : 'set'} for signing in to the portal with ${person.email}. Emailed sign-in codes keep working too.\n\nIf this wasn't you, sign in with a code right away and change it, or tell your coach.` });
+  await sendEmail(ctx, { to: person.email, subject: `Your ${getSetting(ctx, 'business_name')} Athlete app password was ${hadPassword(who) ? 'changed' : 'set'}`,
+    text: `Hi ${person.name.split(' ')[0]},\n\nA password was just ${hadPassword(who) ? 'changed' : 'set'} for signing in to the Athlete app with ${person.email}. Emailed sign-in codes keep working too.\n\nIf this wasn't you, sign in with a code right away and change it, or tell your coach.` });
   return { ok: true, has_password: true };
 }
 const hadPassword = (who) => !!(who.guardian?.password_hash || who.client?.password_hash);

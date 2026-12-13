@@ -369,12 +369,12 @@ function notifyMoved(ctx, moves) {
     if (f) {
       const lines = [...f.sessions].map((sid) => line(byId.get(sid)));
       const who = [...f.names];
-      parts.push(`${lines.length === 1 ? lines[0] : `These sessions have moved:\n${lines.map((l) => `- ${l}`).join('\n')}\n`} ${andList(who)} ${who.length > 1 ? 'are' : 'is'} still booked. If the new time doesn't work, cancel from the parent portal.`);
+      parts.push(`${lines.length === 1 ? lines[0] : `These sessions have moved:\n${lines.map((l) => `- ${l}`).join('\n')}\n`} ${andList(who)} ${who.length > 1 ? 'are' : 'is'} still booked. If the new time doesn't work, cancel from the Athlete app.`);
     }
     if (w) {
       const lines = [...w.sessions].map((sid) => line(byId.get(sid)));
       const who = [...w.names];
-      parts.push(`${lines.length === 1 ? lines[0] : `${f ? 'And these' : 'These'} sessions have moved:\n${lines.map((l) => `- ${l}`).join('\n')}\n`} ${andList(who)} ${who.length > 1 ? 'are' : 'is'} still on the waitlist${lines.length > 1 ? ' for them' : ''} at the new time. If a spot opens, we book ${who.length > 1 ? 'them' : who[0]} in and email you. If the new time doesn't work, cancel the waitlist spot in the parent portal.`);
+      parts.push(`${lines.length === 1 ? lines[0] : `${f ? 'And these' : 'These'} sessions have moved:\n${lines.map((l) => `- ${l}`).join('\n')}\n`} ${andList(who)} ${who.length > 1 ? 'are' : 'is'} still on the waitlist${lines.length > 1 ? ' for them' : ''} at the new time. If a spot opens, we book ${who.length > 1 ? 'them' : who[0]} in and email you. If the new time doesn't work, cancel the waitlist spot in the Athlete app.`);
     }
     const subject = `New time: ${moves[0].after.name}`;
     const to = ctx.db.all(`SELECT email FROM guardians WHERE family_id = ? AND email IS NOT NULL${f ? '' : ' AND lower(email) NOT IN (SELECT lower(email) FROM email_optouts)'}`, fam);
@@ -863,8 +863,8 @@ async function moveUp(ctx, s, next, { staff = false } = {}) {
   ctx.db.run('UPDATE bookings SET status = ?, coverage = ?, credit_type = ?, updated_at = ? WHERE id = ?', 'booked', r.coverage, r.credit_type ?? null, ctx.now(), next.id);
   emit(ctx, 'booking.created', { booking_id: next.id, session_id: s.id, session_name: s.name, starts_at: s.starts_at, client_id: next.client_id, client_name: next.name, coverage: r.coverage, from_waitlist: true, ...(staff ? { over_spots: s.booked_count >= s.capacity } : {}) });
   notifyFamily(ctx, next.family_id, `A spot opened: ${s.name}, ${when(ctx, s.starts_at)}`,
-    `Good news: ${first(next.name)} moved off the waitlist and is booked for ${s.name}, ${when(ctx, s.starts_at)}.${r.coverage === 'unpaid' ? ' Payment is due at the session. If you can\'t make it, cancel from the parent portal.' : ''}`);
-  textFamily(ctx, next.family_id, 'waitlist', `A spot opened. ${first(next.name)} is now booked for ${s.name}, ${when(ctx, s.starts_at)}. Can't make it? Cancel in the parent portal: ${ctx.publicUrl ?? ''}/client`);
+    `Good news: ${first(next.name)} moved off the waitlist and is booked for ${s.name}, ${when(ctx, s.starts_at)}.${r.coverage === 'unpaid' ? ' Payment is due at the session. If you can\'t make it, cancel from the Athlete app.' : ''}`);
+  textFamily(ctx, next.family_id, 'waitlist', `A spot opened. ${first(next.name)} is now booked for ${s.name}, ${when(ctx, s.starts_at)}. Can't make it? Cancel in the Athlete app: ${ctx.publicUrl ?? ''}/client`);
   return r;
 }
 // Staff move someone off the waitlist now, even when it puts the session over its spots (the coach decides).
@@ -934,7 +934,7 @@ export async function enroll(ctx, seriesId, clientId, { isCoach = false } = {}) 
   const e = ctx.db.get('SELECT * FROM enrollments WHERE id = ?', id);
   for (const row of ctx.db.all(`SELECT id FROM class_sessions WHERE series_id = ? AND status = 'scheduled' AND starts_at > ? ORDER BY starts_at`, seriesId, ctx.now())) await bookFromEnrollment(ctx, row.id, e);
   emit(ctx, 'enrollment.created', { enrollment_id: id, series_id: seriesId, series_name: s.name, client_id: clientId, client_name: c.name });
-  notifyFamily(ctx, c.family_id, `Enrolled: ${s.name}`, `${first(c.name)} has a standing spot in ${s.name} at ${s.location_name}. Cancel any single class from the parent portal if they can't make it.`);
+  notifyFamily(ctx, c.family_id, `Enrolled: ${s.name}`, `${first(c.name)} has a standing spot in ${s.name} at ${s.location_name}. Cancel any single class from the Athlete app if they can't make it.`);
   return getSeries(ctx, seriesId);
 }
 export async function endEnrollment(ctx, seriesId, clientId) {

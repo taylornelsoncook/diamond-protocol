@@ -165,7 +165,7 @@ export async function textClient(ctx, clientId, body, { user } = {}) {
   const c = familyOf(ctx, clientId);
   const all = recipientsOf(ctx, c, body.guardian_id);
   const phones = [...new Set(all.filter((g) => g.texts).map((g) => normalizePhone(g.phone)).filter((p) => p && !numberStopped(ctx, p)))];
-  if (!phones.length) throw conflict(c.family_id ? `${body.guardian_id ? 'This parent hasn\'t' : 'Nobody in the family has'} turned texts on (or they replied STOP). Parents turn texts on in the parent portal's Family tab.` : 'Texts go to parents who turned them on in the parent portal. This athlete has no family.');
+  if (!phones.length) throw conflict(c.family_id ? `${body.guardian_id ? 'This parent hasn\'t' : 'Nobody in the family has'} turned texts on (or they replied STOP). Parents turn texts on in the Athlete app's Family tab.` : 'Texts go to parents who turned them on in the Athlete app. This athlete has no family.');
   const m = messageFrom(ctx, body, 'text', { parentName: all[0]?.name, athleteName: c.name, user });
   const out = textWithStop(ctx, m.body);
   const results = [];
@@ -181,7 +181,7 @@ export function contactOptions(ctx, clientId) {
     recipients: recipientsOf(ctx, c).map((r) => {
       const phone = normalizePhone(r.phone);
       return { guardian_id: r.guardian_id, name: r.name, email: r.email, email_block: emailBlock(ctx, r.email),
-        text_block: !c.family_id ? 'Texts go to parents who turned them on in the parent portal.' : !r.texts ? 'Hasn\'t turned texts on in the parent portal.' : !phone || numberStopped(ctx, phone) ? 'Replied STOP to our texts.' : null };
+        text_block: !c.family_id ? 'Texts go to parents who turned them on in the Athlete app.' : !r.texts ? 'Hasn\'t turned texts on in the Athlete app.' : !phone || numberStopped(ctx, phone) ? 'Replied STOP to our texts.' : null };
     }),
     text_max: TEXT_MAX, sms_mode: smsMode(ctx)
   };

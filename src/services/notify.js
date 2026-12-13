@@ -75,7 +75,7 @@ export async function portalInvite(ctx, guardianId) {
   const g = ctx.db.get('SELECT name, email, family_id FROM guardians WHERE id = ?', guardianId);
   const kids = ctx.db.all('SELECT name FROM clients WHERE family_id = ? AND archived_at IS NULL ORDER BY name', g.family_id).map((k) => first(k.name));
   await send(ctx, g.email, `Sign in to ${biz(ctx)}`,
-    `Hi ${first(g.name)},\n\nHere's how to sign in to the parent portal${kids.length ? ` for ${kids.join(' and ')}` : ''}: go to ${base(ctx)}/client and enter this email address (${g.email}). We'll email you a code; once you're in you can set a password if you'd rather.\n\nIn the portal you can sign the waiver, save a card, book sessions and see progress.\n\n${biz(ctx)}`);
+    `Hi ${first(g.name)},\n\nHere's how to sign in to the Athlete app${kids.length ? ` for ${kids.join(' and ')}` : ''}: go to ${base(ctx)}/client and enter this email address (${g.email}). We'll email you a code; once you're in you can set a password if you'd rather.\n\nIn the app you can sign the waiver, save a card, book sessions and see progress.\n\n${biz(ctx)}`);
   return g.email;
 }
 
@@ -127,7 +127,7 @@ export async function trialReminders(ctx, asOf = ctx.now()) {
     WHERE s.status = 'trialing' AND s.trial_ends_at > ? AND s.trial_ends_at <= ? AND s.trial_reminded_at IS NULL`, asOf, soon);
   for (const s of subs) {
     const payer = payerFor(ctx, s.client_id);
-    const card = payer.card_payment_method ? `We'll charge the card ending ${payer.card_last4}.` : `There's no card on file yet. ${payer.table === 'families' ? `Add one in the parent portal (${base(ctx)}/client, Family tab)` : 'Reply to this email and we\'ll send you a secure link to add one'} so training isn't interrupted.`;
+    const card = payer.card_payment_method ? `We'll charge the card ending ${payer.card_last4}.` : `There's no card on file yet. ${payer.table === 'families' ? `Add one in the Athlete app (${base(ctx)}/client, Family tab)` : 'Reply to this email and we\'ll send you a secure link to add one'} so training isn't interrupted.`;
     await send(ctx, payer.email, `${first(s.client_name)}'s free trial ends ${day(ctx, s.trial_ends_at)}`,
       `Hi ${first(payer.name)},\n\n${s.client_name}'s free trial of ${s.plan_name} ends on ${day(ctx, s.trial_ends_at)}. After that it's ${money(s.price_cents)} a month. ${card}\n\nTo cancel before then, just reply to this email.\n\n${biz(ctx)}`);
     ctx.db.run('UPDATE subscriptions SET trial_reminded_at = ? WHERE id = ?', ctx.now(), s.id);
@@ -148,15 +148,15 @@ export async function paymentFailed(ctx, invoiceId) {
   if (!inv || !['failed', 'void'].includes(inv.status)) return;
   const payer = payerFor(ctx, inv.client_id);
   const link = inv.status === 'failed' && inv.sub_status !== 'canceled' ? invoicePayLink(ctx, inv.id) : null;
-  const fix = `${link ? `Pay it now by card, no sign-in needed: ${link}\n\nOr ` : ''}${payer.table === 'families' ? `${link ? 'u' : 'U'}pdate the card in the parent portal and we'll charge it right away: ${base(ctx)}/client (Family tab).` : `${link ? 'r' : 'R'}eply to this email and we'll send you a secure link to update your card.`}`;
+  const fix = `${link ? `Pay it now by card, no sign-in needed: ${link}\n\nOr ` : ''}${payer.table === 'families' ? `${link ? 'u' : 'U'}pdate the card in the Athlete app and we'll charge it right away: ${base(ctx)}/client (Family tab).` : `${link ? 'r' : 'R'}eply to this email and we'll send you a secure link to update your card.`}`;
   const text = inv.status === 'void' || inv.sub_status === 'canceled'
     ? `Hi ${first(payer.name)},\n\nWe tried several times but couldn't charge ${money(inv.amount_cents)} for ${inv.client_name}'s ${inv.plan_name}, so the membership has been canceled.\n\nTo start again, ${payer.table === 'families' ? `add a working card at ${base(ctx)}/client and choose a membership under Programs` : 'reply to this email'}.\n\n${biz(ctx)}`
     : `Hi ${first(payer.name)},\n\nThe ${money(inv.amount_cents)} payment for ${inv.client_name}'s ${inv.plan_name} didn't go through${inv.last_error ? ` (${inv.last_error})` : ''}. ${fix}\n\n${inv.next_retry_at ? `We'll try again on ${day(ctx, inv.next_retry_at)}. ` : ''}${lockLine(ctx, inv)}\n\n${biz(ctx)}`;
   const recipients = inv.family_id ? familyEmails(ctx, inv.family_id).map((g) => g.email) : [payer.email];
   if (on(ctx, 'payment_failed')) for (const to of recipients) await send(ctx, to, inv.status === 'void' ? `${first(inv.client_name)}'s membership was canceled` : `Payment didn't go through for ${first(inv.client_name)}'s membership`, text);
   if (inv.family_id) textFamily(ctx, inv.family_id, 'payment_failed', inv.status === 'void' || inv.sub_status === 'canceled'
-    ? `We couldn't charge ${money(inv.amount_cents)} for ${first(inv.client_name)}'s ${inv.plan_name}, so the membership was canceled. To start again, add a working card in the parent portal: ${base(ctx)}/client`
-    : `The ${money(inv.amount_cents)} payment for ${first(inv.client_name)}'s ${inv.plan_name} didn't go through. ${link ? `Pay now: ${link} (or update your card in the parent portal).` : `Update your card: ${base(ctx)}/client (Family tab).`} We'll try again ${day(ctx, inv.next_retry_at)}.`);
+    ? `We couldn't charge ${money(inv.amount_cents)} for ${first(inv.client_name)}'s ${inv.plan_name}, so the membership was canceled. To start again, add a working card in the Athlete app: ${base(ctx)}/client`
+    : `The ${money(inv.amount_cents)} payment for ${first(inv.client_name)}'s ${inv.plan_name} didn't go through. ${link ? `Pay now: ${link} (or update your card in the Athlete app).` : `Update your card: ${base(ctx)}/client (Family tab).`} We'll try again ${day(ctx, inv.next_retry_at)}.`);
 }
 
 // ---------- Card reminders and membership refunds (sent by the owner from Billing) ----------
@@ -168,7 +168,7 @@ export async function cardReminder(ctx, clientId, invoiceIds, recipients) {
   const total = rows.reduce((t, r) => t + r.amount_cents, 0);
   const lines = rows.map((r) => { const link = invoicePayLink(ctx, r.id); return `- ${r.plan_name} for ${first(r.client_name)}: ${money(r.amount_cents)}${link ? `\n  Pay by card, no sign-in needed: ${link}` : ''}`; });
   const card = payer.card_last4 ? `We couldn't charge your card ending ${payer.card_last4}` : 'We don\'t have a card on file for you';
-  const update = payer.table === 'families' ? `To add or update your card, sign in to the parent portal and open the Family tab: ${base(ctx)}/client\nWe'll charge it as soon as it's saved.` : 'Reply to this email and we\'ll send you a secure link to update your card.';
+  const update = payer.table === 'families' ? `To add or update your card, sign in to the Athlete app and open the Family tab: ${base(ctx)}/client\nWe'll charge it as soon as it's saved.` : 'Reply to this email and we\'ll send you a secure link to update your card.';
   const subject = rows.length === 1 ? `Please update your card: ${money(total)} didn't go through` : `Please update your card: ${rows.length} payments didn't go through`;
   const text = `Hi ${first(payer.name)},\n\n${card}, so ${rows.length === 1 ? 'this payment is' : 'these payments are'} still due:\n\n${lines.join('\n')}\n\nTotal: ${money(total)}\n\n${update}\n\nQuestions? Just reply to this email.\n\n${biz(ctx)}`;
   for (const to of recipients) await send(ctx, to, subject, text);

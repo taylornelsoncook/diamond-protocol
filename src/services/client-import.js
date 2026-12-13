@@ -38,7 +38,7 @@ export function importTemplate(format) {
       ['If a parent already has an account, the athlete is added to that family.'],
       ['Birthday as 2013-03-10 (needed for age groups). Sex as M or F (only used for growth estimates).'],
       ['Every athlete gets an Athlete ID when the import is saved, for example AVALOP2026.'],
-      ['Memberships and cards aren\'t imported: families add their own card in the parent portal.']], widths: [110] }]) };
+      ['Memberships and cards aren\'t imported: families add their own card in the Athlete app.']], widths: [110] }]) };
 }
 
 function parseRows(ctx, headers, rows) {

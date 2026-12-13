@@ -51,4 +51,4 @@ export const OPEN_WHILE_LOCKED = new Set([
   'GET /portal/api/media-release', 'POST /portal/api/athletes/:id/media-release', 'DELETE /portal/api/athletes/:id/media-release'
 ]);
 export const lockMessage = (lock) => `A membership payment of $${(lock.amount_cents / 100).toFixed(2).replace(/\.00$/, '')} didn't go through. Update your card or try the payment again on the Family tab; everything opens again as soon as it's paid.`;
-export const athleteLockMessage = 'A membership payment didn\'t go through. Ask your parent to update the card in the parent portal, and you\'re back in as soon as it\'s paid.';
+export const athleteLockMessage = 'A membership payment didn\'t go through. Ask your parent to update the card in the Athlete app, and you\'re back in as soon as it\'s paid.';

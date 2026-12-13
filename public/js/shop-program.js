@@ -62,7 +62,7 @@ function render(d) {
     h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, 'How it works'),
       h('ol', { style: 'margin:8px 0 0;padding-left:20px' },
         h('li', null, 'A parent (or an adult athlete) signs up with an email, adds the athlete and a card.'),
-        trial ? h('li', null, `The program opens in the athlete's app at once, free for ${p.trial_days} days. End the trial any time on the portal's Programs tab and nothing is charged.`) : h('li', null, 'Buy it on the portal\'s Programs tab, and the program opens in the athlete\'s app at once.'),
+        trial ? h('li', null, `The program opens in the athlete's app at once, free for ${p.trial_days} days. End the trial any time on the Programs tab of the Athlete app and nothing is charged.`) : h('li', null, 'Buy it on the Programs tab of the Athlete app, and the program opens in the athlete\'s app at once.'),
         trial ? h('li', null, `On day ${p.trial_days + 1} the card is charged ${money(total)} once, and the program is theirs for good.`) : h('li', null, `${money(total)} is charged once. No membership needed.`),
         h('li', null, 'The athlete answers a few questions in the app (where they train, what gear they have) so the first workout already fits.')),
       cta),

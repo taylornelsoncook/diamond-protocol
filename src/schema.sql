@@ -1860,6 +1860,33 @@ CREATE TABLE IF NOT EXISTS lift_analyses (
   created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_lift_analyses_client ON lift_analyses(client_id, created_at);
+-- A max for any exercise, typed in the athlete app from a workout ("This is my max"), under Profile → Settings, or by a
+-- coach on the client page. One row per save, so the history stays: the newest row not removed is the max on file. For
+-- back squat, bench press and power clean the same save also lands as a typed result (perf_result_id), so program
+-- weights from a percent of max use it. A set logged in a workout that beats the max by the owner's rep table raises
+-- it (source estimated, from_weight × from_reps), never lowers it. A new table only: schema.sql creates it on start, so no version bump.
+CREATE TABLE IF NOT EXISTS exercise_maxes (
+  id TEXT PRIMARY KEY,
+  client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+  exercise_id TEXT NOT NULL,
+  exercise_name TEXT NOT NULL,
+  value REAL NOT NULL,
+  recorded_on TEXT NOT NULL,
+  source TEXT NOT NULL CHECK (source IN ('athlete', 'parent', 'coach', 'estimated')),   -- estimated: raised for them from a logged set by the rep table
+  by_name TEXT,
+  note TEXT,
+  previous_value REAL,
+  from_weight REAL,
+  from_reps INTEGER,
+  workout_log_id TEXT,
+  confirmed_jump INTEGER NOT NULL DEFAULT 0,
+  workout_exercise_id TEXT,
+  perf_result_id TEXT,
+  removed_at TEXT,
+  removed_by TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_exercise_maxes_client ON exercise_maxes(client_id, exercise_id, created_at);
 CREATE TABLE IF NOT EXISTS sprint_marks (
   clip_id TEXT NOT NULL REFERENCES sprint_clips(id) ON DELETE CASCADE,
   step INTEGER NOT NULL,

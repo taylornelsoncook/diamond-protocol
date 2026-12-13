@@ -7,7 +7,7 @@ const id = encodeURIComponent(q.get('id') ?? '');
 const root = document.getElementById('root');
 const LOAD_TESTS = { squat_1rm: 'back squat', bench_1rm: 'bench press', power_clean_1rm: 'power clean' };
 const restText = (s) => (s == null ? '' : s === 0 ? 'no rest' : s >= 60 ? `rest ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : `rest ${s} s`);
-const loadText = (x) => (x.load_text ? x.load_text : x.load_test ? `${x.load_pct}% of ${LOAD_TESTS[x.load_test] ?? x.load_test} max` : '');
+const loadText = (x) => (x.load_text ? x.load_text : x.load_test ? `${x.load_pct}% of ${x.load_test === 'own' ? 'their' : LOAD_TESTS[x.load_test] ?? x.load_test} max` : '');
 async function get(path) {
   const res = await fetch(path, { credentials: 'same-origin' });
   const data = await res.json().catch(() => ({}));

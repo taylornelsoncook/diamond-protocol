@@ -34,7 +34,7 @@ export function workoutView(ctx, workoutId) {
     exercises: full.exercises.map((x) => ({ id: x.id, name: x.name, prescription: x.prescription, instructions: x.instructions, details: x.details, note: x.note,
       video_url: x.video_url ?? null, poster_url: x.poster_url ?? null,   // the screen plays the demos in turn
       group_label: x.group_label, group_kind: x.group_kind, group_tag: x.group_tag, block_id: x.block_id ?? null, block_name: x.block_name ?? null,
-      load: x.load_test ? `${x.load_pct}% of ${LOAD_TESTS[x.load_test]} max` : null })) };
+      load: x.load_test ? `${x.load_pct}% of ${x.load_test === 'own' ? 'their' : LOAD_TESTS[x.load_test]} max` : null })) };
 }
 
 // Who can log in a session: booked athletes, plus the team's roster athletes (each has a profile).

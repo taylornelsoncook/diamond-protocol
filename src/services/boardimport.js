@@ -7,7 +7,7 @@
 // and its place in it, with the option to save it to the complex library so the next board matches it by name.
 // Nothing is saved on its own; saving is all or nothing with every problem listed.
 import { newId, v, badRequest, notFound } from '../util.js';
-import { CATEGORIES, LOAD_TESTS, GROUP_KINDS, MAX_BLOCKS, MAX_BLOCK_NAME, getProgram, loadInput, slotFields, insertSlot, syncBlocks, rxText } from './programs.js';
+import { CATEGORIES, LOAD_TESTS, LOAD_KEYS, GROUP_KINDS, MAX_BLOCKS, MAX_BLOCK_NAME, getProgram, loadInput, slotFields, insertSlot, syncBlocks, rxText } from './programs.js';
 import { MAX_COMPLEX_EXERCISES, MAX_COMPLEX_NAME } from './complexes.js';
 import { SET_FIELDS } from './rx.js';
 import { askClaude, fileBlock, matchExercise, closest, normName, clean, draftFields, DAILY_READS } from './workoutimport.js';
@@ -33,7 +33,7 @@ const SCHEMA = {
           required: ['name', 'library_match', 'complex_match', 'sets', 'reps', 'distance', 'time_seconds', 'tempo', 'rest_seconds', 'rpe', 'load_text', 'load_lift', 'load_pct', 'note'], properties: {
             name: { type: 'string' }, library_match: { type: 'string' }, complex_match: { type: 'string' },
             sets: { type: 'integer' }, reps: { type: 'string' }, distance: { type: 'string' }, time_seconds: { type: 'integer' }, tempo: { type: 'string' }, rest_seconds: { type: 'integer' }, rpe: { type: 'number' }, load_text: { type: 'string' },
-            load_lift: { type: 'string', enum: [...Object.keys(LOAD_TESTS), ''] }, load_pct: { type: 'integer' }, note: { type: 'string' } } } } } } } } } },
+            load_lift: { type: 'string', enum: [...LOAD_KEYS, ''] }, load_pct: { type: 'integer' }, note: { type: 'string' } } } } } } } } } },
     unclear: { type: 'array', items: { type: 'string' } }
   }
 };
@@ -48,7 +48,7 @@ How the board is laid out:
 - A line can be the name of a whole routine rather than one exercise (for example a warm-up the coach has written out before). When it is the same as a name in the coach's complex library below, put that name in the line's complex_match; and when a whole group is that complex, put it in the group's complex_match too. Otherwise both are "".
 - Keep lines in the order they are written. Don't drop a line because it has no numbers; the coach decides what it is.
 
-The app's fields for each line: sets (a whole number, 1 to 99; 0 when none is written), reps as short text exactly as the board means it ("8", "8-10", "5/side", "max", "10, 8, 6, 4"; "" when none), distance per rep or set when it's run or carried over a distance ("20 yd", "40 m"; "" when none; never put a distance in reps), time_seconds (how long each set runs, in seconds, when it's held or done for a time: "30 sec" is 30, "2 min" is 120; 0 when none; never put a time in reps), tempo as four counts down-pause-up-pause ("3-1-1-0"; "" when none), rest_seconds (the rest after each set in seconds, 0 when none), rpe (1 to 10, 0 when none), load_text (a load written as text, like "135 lb", "BW", "heavy"; "" when none). When a weight is a percent of a tested max of the back squat, bench press or power clean, set load_lift to squat_1rm, bench_1rm or power_clean_1rm and load_pct to the whole-number percent (30 to 110); otherwise load_lift is "" and load_pct is 0. Coaching cues go in note (short).
+The app's fields for each line: sets (a whole number, 1 to 99; 0 when none is written), reps as short text exactly as the board means it ("8", "8-10", "5/side", "max", "10, 8, 6, 4"; "" when none), distance per rep or set when it's run or carried over a distance ("20 yd", "40 m"; "" when none; never put a distance in reps), time_seconds (how long each set runs, in seconds, when it's held or done for a time: "30 sec" is 30, "2 min" is 120; 0 when none; never put a time in reps), tempo as four counts down-pause-up-pause ("3-1-1-0"; "" when none), rest_seconds (the rest after each set in seconds, 0 when none), rpe (1 to 10, 0 when none), load_text (a load written as text, like "135 lb", "BW", "heavy"; "" when none). When a weight is a percent of a tested max of the back squat, bench press or power clean, set load_lift to squat_1rm, bench_1rm or power_clean_1rm and load_pct to the whole-number percent (30 to 110); a percent of the max of any other exercise on its own line ("70% 1RM" on a deadlift) is load_lift "own"; otherwise load_lift is "" and load_pct is 0. Coaching cues go in note (short).
 name is the line exactly as written (abbreviations spelled out are fine). library_match is the exact name of the same exercise from the coach's exercise library below, only when it is clearly the same movement; otherwise "".
 A section's name is its heading when one is written, else a short name for what it holds (Warm up, Mobility, Strength, Finisher). A group's name is a heading written for it, else "". A group's kind is superset or circuit only when the board says so (brackets, "SS", "circuit"), else "".
 Anything you can't read clearly goes in unclear as one short sentence each, in plain English, saying where it is on the board.
@@ -91,7 +91,7 @@ export async function draftFromPhoto(ctx, body, user) {
     const blocks = groups.map((g, gi) => {
       const lines = (Array.isArray(g?.lines) ? g.lines : []).slice(0, MAX_LINES).map((x) => {
         const lineName = clean(x?.name, 120);
-        const lift = Object.hasOwn(LOAD_TESTS, x?.load_lift) ? x.load_lift : '';
+        const lift = LOAD_KEYS.includes(x?.load_lift) ? x.load_lift : '';
         const pct = Math.trunc(Number(x?.load_pct));
         const f = draftFields(x, (what) => notes.push(`${name}, ${lineName || 'a line'}: ${what}`));
         const { group_label, group_kind, ...fields } = f;   // the block says how the lines run

@@ -50,9 +50,9 @@ test('athletes down, lifts across, estimates marked, totals and averages; a team
   const row = (name) => r.body.athletes.find((a) => a.name === name);
   assert.deepEqual([row('Ava Lopez').maxes.squat_1rm.value, row('Ava Lopez').maxes.bench_1rm.value, row('Ava Lopez').maxes.power_clean_1rm, row('Ava Lopez').total, row('Ava Lopez').estimated], [275, 155, null, 430, false]);
   const benBench = row('Ben Cole').maxes.bench_1rm;
-  assert.deepEqual([benBench.value, benBench.estimated, benBench.from.reps, row('Ben Cole').total, row('Ben Cole').estimated], [215, true, 5, 530, true], '185 × 5 estimates 215 (Epley, to 5 lb)');
-  assert.deepEqual(r.body.averages, { squat_1rm: 295, bench_1rm: 185, power_clean_1rm: null });
-  assert.equal(r.body.average_total, 480);
+  assert.deepEqual([benBench.value, benBench.estimated, benBench.from.reps, row('Ben Cole').total, row('Ben Cole').estimated], [213, true, 5, 528, true], '185 × 5 at 87% (the rep table) raised his bench max to 213');
+  assert.deepEqual(r.body.averages, { squat_1rm: 295, bench_1rm: 184, power_clean_1rm: null });
+  assert.equal(r.body.average_total, 479);
   // Without estimates, Ben's bench is empty.
   const noEst = (await coach('GET', '/v1/testing/max-report?estimates=false')).body;
   assert.equal(noEst.athletes.find((a) => a.name === 'Ben Cole').maxes.bench_1rm, null);
@@ -64,8 +64,8 @@ test('athletes down, lifts across, estimates marked, totals and averages; a team
   assert.match(csv.type, /text\/csv/);
   const lines = csv.body.trim().split('\r\n');
   assert.equal(lines[0], '"Athlete","Athlete ID","Back squat (lb)","Bench press (lb)","Power clean (lb)","Total"');
-  assert.match(lines[2], /"Ben Cole".*"315","215 \(est\.\)","","530"/);
-  assert.match(lines.at(-1), /^"Average","","295","185","","480"$/);
+  assert.match(lines[2], /"Ben Cole".*"315","213 \(est\.\)","","528"/);
+  assert.match(lines.at(-1), /^"Average","","295","184","","479"$/);
   assert.equal((await desk('GET', '/v1/testing/max-report')).status, 403, 'front desk has no part');
   // The printable page is served; its script reads the same report.
   const page = await fetch(`${base}/maxes.html?program_id=${prog}`);

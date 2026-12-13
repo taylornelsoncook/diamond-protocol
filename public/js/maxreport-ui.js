@@ -1,4 +1,5 @@
 import { h, fill, toast, btn, busy, select, panel } from './ui.js';
+import { repTableBlock } from './maxes-ui.js';
 
 // Testing → Max report (#/testing/maxes; the builder redesign, step 4, from the owner's screenshot): athletes down,
 // lifts across, each athlete's max on file (or the estimate from logged sets, in grey), a total per athlete and an
@@ -29,7 +30,7 @@ export const cellTitle = (cell, lift) => (!cell ? `No ${lift.name.toLowerCase()}
   : cell.estimated ? `Estimated from logged sets${cell.from ? ` (${cell.from.weight} lb × ${cell.from.reps} on ${when(cell.from.date)})` : ''}. Click to type a tested max.`
   : `${lift.name} max on file, ${when(cell.date)}. Click to type a new one.`);
 
-export async function viewMaxReport(main, { api, header }) {
+export async function viewMaxReport(main, { api, header, role = null }) {
   const get = (p) => api('GET', p), post = (p, b = {}) => api('POST', p, b);
   const qs = new URLSearchParams(location.hash.split('?')[1] ?? '');
   if (qs.has('contract_id')) filters.contract_id = qs.get('contract_id');
@@ -42,6 +43,7 @@ export async function viewMaxReport(main, { api, header }) {
   const est = h('input', { type: 'checkbox', checked: filters.estimates, onChange: (e) => { filters.estimates = e.target.checked; load(); } });
   const print = h('a', { class: 'dp-btn dp-btn--secondary', target: '_blank', rel: 'noopener' }, 'Print or PDF');
   const csv = h('a', { class: 'dp-btn dp-btn--secondary' }, 'Download CSV');
+  const repBox = h('div');
   const links = () => { print.href = `/maxes.html${queryOf()}`; csv.href = `/v1/testing/max-report.csv${queryOf()}`; };
 
   async function load() {
@@ -88,6 +90,13 @@ export async function viewMaxReport(main, { api, header }) {
   }
   fill(main,
     header('Max report', 'Every athlete\'s maxes side by side, with totals and the team\'s averages.', h('div', { class: 'row wrap' }, h('a', { class: 'dp-btn dp-btn--ghost', href: '#/testing' }, 'Testing'), csv, print)),
-    panel('Maxes', { action: h('div', { class: 'row wrap mr-filters', style: 'gap:8px;align-items:center' }, team, program, h('label', { class: 'row small', style: 'gap:6px;white-space:nowrap' }, est, 'Show estimates')) }, body, note));
-  await load();
+    panel('Maxes', { action: h('div', { class: 'row wrap mr-filters', style: 'gap:8px;align-items:center' }, team, program, h('label', { class: 'row small', style: 'gap:6px;white-space:nowrap' }, est, 'Show estimates')) }, body, note),
+    repBox);
+  await Promise.all([load(), drawTable()]);
+  // The rep table every estimate uses (the owner's chart); the owner changes it, coaches read it.
+  async function drawTable() {
+    let v; try { v = await get('/v1/max-table'); } catch { return fill(repBox); }
+    fill(repBox, panel('Rep table', { subtitle: 'How a set for reps becomes an estimated max, everywhere in the app: the grey numbers above, History in the app, and the maxes raised for athletes after a workout.' },
+      repTableBlock(v, { canEdit: role === 'owner', save: (b) => api('PATCH', '/v1/max-table', b), reload: () => { drawTable(); load(); } })));
+  }
 }

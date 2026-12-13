@@ -65,27 +65,28 @@ test('with nothing on file the weight is missing; logged sets give an estimate t
   assert.deepEqual(liftExercises(app.ctx, 'power_clean_1rm'), []);
   let sq = await homeSquat();
   assert.equal(sq.load.missing, true);
-  assert.match(sq.load.text, /Enter your max on the Performance tab, or log a few sets/);
+  assert.match(sq.load.text, /Tap This is my max on the exercise \(or Profile → Settings\), or log a few sets/);
   let d = (await athlete('GET', '/app/api/maxes')).body;
   assert.equal(d.lifts.length, 3);
   assert.deepEqual([squatLift(d).using, squatLift(d).value, squatLift(d).estimate], [null, null, null]);
-  // A week ago: 185 × 5 and 195 × 3 → Epley 215.8 and 214.5 → 215 lb.
+  // A week ago: 185 × 5 and 195 × 3 → the rep table (87% and 93%) 212.6 and 209.7 → 213 lb; bench 95 × 8 at 80% → 118.75.
   app.ctx.now = () => '2026-09-30T15:00:00.000Z';
   const fin = await athlete('POST', `/app/api/workouts/${workout.id}/complete`, { request_id: 'r-1', sets: [{ workout_exercise_id: slotSquat, set_no: 1, weight: 185, reps: 5 }, { workout_exercise_id: slotSquat, set_no: 2, weight: 195, reps: 3 }, { workout_exercise_id: slotBench, set_no: 1, weight: 95, reps: 8 }] });
   assert.equal(fin.status, 201, JSON.stringify(fin.body));
-  assert.deepEqual(fin.body.finished.new_maxes.map((m) => [m.test, m.value, m.on_file]), [['squat_1rm', 215, null], ['bench_1rm', 120, null]], 'the done screen offers to save them');
+  assert.deepEqual(fin.body.finished.maxes_raised.map((m) => [m.name, m.value, m.previous, m.weight, m.reps]), [['Back Squat (barbell)', 213, null, 185, 5], ['Bench press', 119, null, 95, 8]], 'A to Z: the first maxes are set for them from their sets');
+  assert.deepEqual(fin.body.finished.new_maxes, []);
   app.ctx.now = () => NOW;
   const est = estimatedMax(app.ctx, maya.id, 'squat_1rm');
-  assert.deepEqual([est.value, est.exact, est.from.weight, est.from.reps], [215, 216, 185, 5]);
+  assert.deepEqual([est.value, est.exact, est.from.weight, est.from.reps], [215, 213, 185, 5]);
   // The program's weight comes from the estimate (the log was the only workout, so the next one is... the same program has one workout: read the slot through the calendar).
   const open = (await athlete('GET', `/app/api/workouts/${workout.id}`));
   assert.equal(open.status, 409, 'logged already; the weights are checked through the coach\'s live view instead');
   d = (await athlete('GET', '/app/api/maxes')).body;
   const s = squatLift(d);
-  assert.deepEqual([s.using, s.value, s.recorded, s.suggest], ['estimate', 215, null, 215]);
+  assert.deepEqual([s.using, s.value, s.recorded.value, s.recorded.source, s.suggest], ['recorded', 213, 213, 'estimated', null], 'the raised max is on file');
   assert.equal(s.trend.length, 1);
-  assert.equal(s.trend[0].value, 216);
-  assert.deepEqual(d.exercises.map((x) => [x.name, x.best]), [['Back Squat (barbell)', 216], ['Bench press', 120]]);
+  assert.equal(s.trend[0].value, 213);
+  assert.deepEqual(d.exercises.map((x) => [x.name, x.best]), [['Back Squat (barbell)', 213], ['Bench press', 119]]);
 });
 
 test('the athlete enters a max: saved on the profile, used for the weights, seen by the family and the coach', async () => {
@@ -96,7 +97,7 @@ test('the athlete enters a max: saved on the profile, used for the weights, seen
   assert.equal((await athlete('POST', '/app/api/maxes', { test: 'squat_1rm', value: 5000 })).status, 400, 'not a possible value');
   const ok = await athlete('POST', '/app/api/maxes', { test: 'squat_1rm', value: 230, date: '2026-10-06', note: 'Heavy single at practice' });
   assert.equal(ok.status, 201, JSON.stringify(ok.body));
-  assert.deepEqual([ok.body.saved.value, ok.body.saved.date, ok.body.saved.first], [230, '2026-10-06', true]);
+  assert.deepEqual([ok.body.saved.value, ok.body.saved.date, ok.body.saved.first], [230, '2026-10-06', false]);
   const s = squatLift(ok.body);
   assert.deepEqual([s.using, s.value, s.recorded.value, s.recorded.source, s.recorded.own, s.suggest], ['recorded', 230, 230, 'athlete', true, null]);
   assert.equal(s.estimate.value, 215, 'the estimate still shows beside it');
@@ -134,12 +135,13 @@ test('a parent and a coach enter maxes too; kilograms are converted; a typed max
   const d = (await athlete('GET', '/app/api/maxes')).body;
   const own = squatLift(d).recorded.id;
   assert.equal((await athlete('DELETE', `/app/api/maxes/${own}`)).status, 200);
-  assert.equal(squatLift((await athlete('GET', '/app/api/maxes')).body).using, 'estimate', 'back to the estimate');
+  const back = squatLift((await athlete('GET', '/app/api/maxes')).body);
+  assert.deepEqual([back.using, back.value], ['recorded', 213], 'back to the max raised from their sets');
   const day = (await coach('POST', '/v1/testing-sessions', { name: 'Fall testing', date: '2026-10-01', test_keys: ['squat_1rm'] })).body;
   const res = (await coach('POST', '/v1/results', { session_id: day.id, results: [{ client_id: maya.id, test: 'squat_1rm', value: 240, recorded_at: '2026-10-01T16:00:00Z' }] })).body;
   assert.equal(res.created, 1, JSON.stringify(res));
   const hidden = squatLift((await athlete('GET', '/app/api/maxes')).body);
-  assert.equal(hidden.recorded, null, 'an unshared testing day stays hidden from the family');
+  assert.equal(hidden.recorded.value, 213, 'an unshared testing day stays hidden from the family (the max raised from their sets shows)');
   assert.equal(squatLift((await coach('GET', `/v1/clients/${maya.id}/maxes`)).body).recorded.value, 240, 'the coach sees it');
   assert.equal((await athlete('DELETE', `/app/api/maxes/${res.results[0].id}`)).status, 400);
   assert.equal((await coach('DELETE', `/v1/clients/${maya.id}/maxes/${res.results[0].id}`)).status, 400, 'testing-day results are removed from Testing');
@@ -154,6 +156,6 @@ test('a big jump in the estimate suggests saving the new max', async () => {
   await athlete('POST', '/app/api/maxes', { test: 'squat_1rm', value: 210 });
   const d1 = squatLift((await athlete('GET', '/app/api/maxes')).body);
   assert.deepEqual([d1.value, d1.suggest], [210, null], 'within 5 percent: nothing to suggest');
-  assert.equal(d1.history.length, 2);
+  assert.equal(d1.history.length, 3, 'the max raised from their sets, then the two typed');
   app.ctx.now = () => NOW;
 });

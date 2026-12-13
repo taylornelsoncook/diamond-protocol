@@ -29,7 +29,9 @@ export function maxReport(ctx, { contract_id, program_id, estimates = true } = {
     let total = 0, estimated = false;
     for (const l of cols) {
       const on = latestMax(ctx, c.id, l.key);
-      let cell = on ? { value: on.value, date: on.recorded_at.slice(0, 10), estimated: false } : null;
+      // A max raised for them from a logged set (the rep table, source estimated) is an estimate here too.
+      const raised = on?.source === 'estimated' ? ctx.db.get('SELECT from_weight, from_reps, exercise_name FROM exercise_maxes WHERE perf_result_id = ?', on.id) : null;
+      let cell = on && (on.source !== 'estimated' || useEst) ? { value: on.value, date: on.recorded_at.slice(0, 10), estimated: on.source === 'estimated', ...(raised ? { from: { weight: raised.from_weight, reps: raised.from_reps, exercise_name: raised.exercise_name } } : {}) } : null;
       if (!cell && useEst && LOAD_TESTS[l.key]) { const e = estimatedMax(ctx, c.id, l.key); if (e) { cell = { value: e.value, date: e.date.slice(0, 10), estimated: true, from: e.from }; } }
       maxes[l.key] = cell;
       if (cell) { total += cell.value; if (cell.estimated) estimated = true; }

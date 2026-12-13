@@ -472,6 +472,17 @@ function installCard(home) {
     const st = pushSupported() ? await pushStatus().catch(() => null) : null;
     const installed = standalone(), notifOn = !!st?.on;
     if (hide && (installed || !installPrompt) && (notifOn || !pushSupported())) return;   // nothing left to do, or folded away
+    // Folded away with notifications still off: one quiet line stays (texts are gone, so the app is how the coach reaches
+    // them). Never blocking and never required (Apple's rule 4.5.4): the app works the same with them off.
+    if (hide && !notifOn && (pushSupported() || isIOS())) {
+      const iosFirst = isIOS() && !installed && !pushSupported();
+      fill(box, h('div', { class: 'row wrap', style: 'align-items:center;gap:8px' }, h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, 'Notifications are off'),
+        h('span', { class: 'small muted' }, iosFirst ? 'Session changes and reminders come by notification. On iPhone: Share, then Add to Home Screen, then turn them on there.' : 'Session changes, reminders and your coach\'s messages come by notification, not text.')),
+        iosFirst ? null : btn('Turn on', (e) => busy(e.currentTarget, async () => { await pushOn(); toast('Notifications are on.'); render(); }), 'secondary')));
+      box.classList.add('su-install--slim');
+      box.hidden = false;
+      return;
+    }
     const rows = [];
     if (!installed) {
       rows.push(h('div', { class: 'row wrap', style: 'align-items:center;gap:8px' }, h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, 'Put the app on your home screen'),
@@ -480,7 +491,7 @@ function installCard(home) {
     }
     if (pushSupported() || isIOS()) {
       rows.push(h('div', { class: 'row wrap', style: 'align-items:center;gap:8px' }, h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, notifOn ? 'Notifications are on' : 'Notifications'),
-        h('span', { class: 'small muted' }, notifOn ? `A tap when your coach writes${st.reminder_hour ? `, and a nudge at ${hourText(st.reminder_hour)} on a day with a workout` : ''}. Change the reminder time on Profile.` : 'Hear from your coach, and get a nudge on the days you train.')),
+        h('span', { class: 'small muted' }, notifOn ? `A tap when your coach writes${st.reminder_hour ? `, and a nudge at ${hourText(st.reminder_hour)} on a day with a workout` : ''}. Change the reminder time on Profile.` : 'We don\'t send texts. Session changes, reminders and your coach\'s messages come here as notifications. You choose, and can turn them off any time.')),
         notifOn ? btn('Test', (e) => busy(e.currentTarget, async () => { await api('POST', '/app/api/push/test'); toast('Sent. It shows in a moment.'); }), 'ghost') : null,
         notifOn ? btn('Turn off', (e) => busy(e.currentTarget, async () => { await pushOff(); toast('Notifications are off.'); render(); }), 'ghost')
           : btn('Turn on', (e) => busy(e.currentTarget, async () => { await pushOn(); toast('Notifications are on.'); render(); }), 'secondary')));

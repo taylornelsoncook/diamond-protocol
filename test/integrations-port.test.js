@@ -108,9 +108,9 @@ test('every route that changes something refuses read-only keys, and every one b
     'POST /v1/lesson-assignments', 'PATCH /v1/lesson-assignments/:id', 'POST /v1/lesson-assignments/remind-overdue', 'POST /v1/lesson-assignments/:id/remind',
     'POST /v1/lessons/:id/duplicate', 'POST /app/api/goals/:id/check', 'POST /portal/api/athletes/:id/goals/:goal/check',
     // ...and the CRM (lead notes, calls, messages and converting, tasks, import, templates, a family's contact history, group messages).
-    'POST /v1/leads/:id/activity', 'POST /v1/leads/:id/email', 'POST /v1/leads/:id/text', 'POST /v1/leads/:id/convert', 'POST /v1/leads/import',
+    'POST /v1/leads/:id/activity', 'POST /v1/leads/:id/email', 'POST /v1/leads/:id/convert', 'POST /v1/leads/import',
     'POST /v1/tasks', 'PATCH /v1/tasks/:id', 'DELETE /v1/tasks/:id', 'POST /v1/message-templates', 'PATCH /v1/message-templates/:id',
-    'POST /v1/clients/:id/activity', 'POST /v1/clients/:id/email', 'POST /v1/clients/:id/text', 'POST /v1/clients/:id/lead', 'POST /v1/campaigns']) assert.ok(swept.has(r), `${r} is swept`);
+    'POST /v1/clients/:id/activity', 'POST /v1/clients/:id/email', 'POST /v1/clients/:id/lead', 'POST /v1/campaigns']) assert.ok(swept.has(r), `${r} is swept`);
   // Reading a client with a read-only key leaves out the athlete's app link (it lets whoever has it log workouts).
   const c = (await owner('POST', '/v1/clients', { name: 'Gia Moss', email: 'gia@example.com' })).body;
   assert.equal((await req('GET', `/v1/clients/${c.id}`, null, { key: read.secret })).body.app_link, undefined);
@@ -363,13 +363,10 @@ test('the outbox filters, searches and sends again; emails with a way in never g
   } finally { app.ctx.mail = {}; }
 });
 
-test('texts filter by status and search; video coverage lists what needs a demo video; the status strip adds it up', async () => {
-  const { sendText } = await import('../src/services/sms.js');
-  await sendText(app.ctx, { to: '+15125550101', kind: 'test', body: 'Reminder: Speed class tomorrow at 5' });
-  assert.equal((await owner('GET', '/v1/texts?q=speed')).body.data.length, 1);
-  assert.equal((await owner('GET', '/v1/texts?q=5550101')).body.data.length, 1);
-  assert.equal((await owner('GET', '/v1/texts?status=sent')).body.data.length, 0);
-  assert.equal((await owner('GET', '/v1/texts?status=bad')).status, 400);
+test('texting is gone; video coverage lists what needs a demo video; the status strip adds it up', async () => {
+  assert.equal((await owner('GET', '/v1/texts')).status, 404, 'the texts log was removed with texting');
+  assert.equal((await owner('POST', '/v1/texts/test', { to: '+15125550101' })).status, 404);
+  assert.equal((await fetch(base + '/sms/inbound', { method: 'POST', body: 'From=%2B15125550101&Body=STOP' })).status, 404, 'nothing answers Twilio any more');
 
   const ex = async (name, video_url) => (await owner('POST', '/v1/exercises', { name, video_url })).body;
   await ex('Goblet squat', 'https://www.youtube.com/watch?v=abc123');
@@ -387,12 +384,13 @@ test('texts filter by status and search; video coverage lists what needs a demo 
   const status = (await owner('GET', '/v1/api-status')).body;
   assert.deepEqual([status.video.in_use_missing, status.video.unplayable], [1, 1]);
   assert.equal(status.email.mode, 'test');
+  assert.equal(status.texts, undefined);
   assert.ok(status.keys.active >= 1);
 });
 
 test('coaches and front desk can\'t reach any of it', async () => {
   const paths = [['GET', '/v1/api-status'], ['GET', '/v1/api-keys'], ['PATCH', '/v1/api-keys/x'], ['GET', '/v1/api-keys/x/requests'], ['GET', '/v1/webhooks'], ['GET', `/v1/webhooks/${ep.id}/secret`],
     ['POST', `/v1/webhooks/${ep.id}/rotate-secret`], ['POST', `/v1/webhooks/${ep.id}/test`], ['POST', `/v1/webhooks/${ep.id}/resend-failed`], ['GET', '/v1/webhook-deliveries'], ['GET', '/v1/webhook-deliveries/x'],
-    ['POST', '/v1/webhook-deliveries/x/resend'], ['GET', '/v1/outbox'], ['POST', '/v1/outbox/x/resend'], ['GET', '/v1/texts'], ['GET', '/v1/video-coverage']];
+    ['POST', '/v1/webhook-deliveries/x/resend'], ['GET', '/v1/outbox'], ['POST', '/v1/outbox/x/resend'], ['GET', '/v1/video-coverage']];
   for (const who of [coach, desk]) for (const [m, p] of paths) assert.equal((await who(m, p, m === 'GET' ? null : {})).status, 403, `${m} ${p}`);
 });

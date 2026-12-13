@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { createApp } from '../src/server.js';
 import { createUser } from '../src/services/access.js';
 import { runFollowUps } from '../src/services/leads.js';
-import { handleInbound } from '../src/services/sms.js';
 import { newId } from '../src/util.js';
 
 // Families who ask about training: the public form, automatic follow-up, and leads moving forward on their own.
@@ -38,7 +37,7 @@ before(async () => {
 });
 after(() => app.server.close());
 
-test('the public form creates a lead, thanks the parent, tells the owner, and texts only if they asked', async () => {
+test('the public form creates a lead, thanks the parent, tells the owner, and never texts (texting was removed)', async () => {
   const page = await fetch(base + '/start');
   assert.equal(page.status, 200);
   assert.match(await page.text(), /\/js\/start\.js/);
@@ -55,12 +54,11 @@ test('the public form creates a lead, thanks the parent, tells the owner, and te
   assert.equal(thanks[0].subject, 'Thanks for reaching out to Diamond Protocol');
   assert.match(thanks[0].body, /training for Leo\. The next step is a free evaluation\. Create your family account at https:\/\/app\.example\.org\/join/);
   assert.match(mailTo('owner@test.dev').at(-1).subject, /^New inquiry: Kim Reyes for Leo Reyes$/);
-  const text = app.ctx.db.get(`SELECT * FROM texts WHERE kind = 'lead' AND phone = '+15125550177'`);
-  assert.match(text.body, /^Diamond Protocol: Thanks for reaching out about training for Leo!/);
+  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts`).n, 0, 'an old "text me" tick sends nothing');
+  assert.equal(l.texts_ok, 0);
   assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM events WHERE type = 'lead.created'`).n, 1);
 
   await ask({ parent_name: 'Sam Ortiz', email: 'sam@example.com', phone: '512 555 0188' });
-  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE phone = '+15125550188'`).n, 0, 'no text without the box ticked');
 });
 
 test('asking twice keeps one lead, bots are ignored, and mistakes say what to fix', async () => {
@@ -90,7 +88,7 @@ test('follow-ups go out after 2 and 7 days, then stop; stopping by hand works', 
   await runFollowUps(app.ctx, { asOf: later(7) });
   assert.equal(mailTo('kim@example.com').at(-1).subject, 'One last note from Diamond Protocol');
   assert.equal(lead('kim@example.com').next_follow_up_at, null);
-  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE kind = 'lead' AND phone = '+15125550177'`).n, 2, 'the last note is email only');
+  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts`).n, 0, 'follow-ups are email only');
   assert.equal(await runFollowUps(app.ctx, { asOf: later(30) }), 0);
   assert.equal(mailTo('kim@example.com').length, 3);
   assert.equal(mailTo('sam@example.com').length, 1, 'no follow-up after a coach stopped it');
@@ -145,22 +143,13 @@ test('a sign-up started but not finished becomes a lead after an hour', async ()
   assert.equal(l.texts_ok, 0, 'no texts: they never agreed to them');
 });
 
-test('replying STOP to a follow-up text stops texts to that lead', async () => {
-  await ask({ parent_name: 'Lou Fox', email: 'lou@example.com', phone: '(512) 555-0155', texts_ok: true });
-  assert.equal(lead('lou@example.com').texts_ok, 1);
-  await handleInbound(app.ctx, { From: '+15125550155', Body: 'Stop' });
-  assert.equal(lead('lou@example.com').texts_ok, 0);
-  await runFollowUps(app.ctx, { asOf: later(2) });
-  assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM texts WHERE direction = 'out' AND phone = '+15125550155'`).n, 1, 'only the thank-you, sent before STOP');
-});
-
 test('front desk can add and update leads; only the owner can delete; phone leads can skip automatic emails', async () => {
   const added = await frontDesk('POST', '/v1/leads', { parent_name: 'Walk In', phone: '512-555-0144', source: 'walk_in', athlete_name: 'Ty In', follow_up: false });
   assert.equal(added.status, 201);
   assert.equal(added.body.source, 'walk_in');
   assert.equal(added.body.next_follow_up_at, null);
   assert.equal((await frontDesk('POST', '/v1/leads', { parent_name: 'Nobody' })).body.error.message, 'Add an email or a phone number so you can follow up.');
-  assert.equal((await owner('POST', '/v1/leads', { parent_name: 'Kim R', email: 'lou@example.com' })).status, 409);
+  assert.equal((await owner('POST', '/v1/leads', { parent_name: 'Kim R', email: 'kim@example.com' })).status, 409);
   const upd = await frontDesk('PATCH', `/v1/leads/${added.body.id}`, { contacted: true });
   assert.equal(upd.body.status, 'contacted');
   assert.equal((await coach('GET', '/v1/leads')).status, 200);

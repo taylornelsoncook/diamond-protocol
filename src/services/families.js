@@ -47,7 +47,7 @@ const DEFAULTS = {
   progression_upper_lb: '5',              // the step for an upper-body (or uncategorized) exercise lifted with a weight...
   progression_lower_lb: '10',             // ...and for lower body and power exercises
   emails_off: '',                         // comma list of automatic emails turned off: welcome, receipts, trial_ending, payment_failed
-  texts_off: '',                          // comma list of automatic texts turned off: reminder, waitlist, canceled, payment_failed
+  notices_off: '',                        // comma list of automatic app notifications turned off (notices.js): reminder, waitlist, canceled, payment_failed (open_spot still accepted from before; offers go by email only)
   weekly_digest: 'on',                    // Monday summary email to the owners
   monthly_reports: 'review',              // monthly parent reports: review (coaches send), auto (sent on the 1st), off
   lead_follow_up: 'on',                   // automatic follow-up emails (and texts, if they asked) to new leads
@@ -156,10 +156,10 @@ export function updateSettings(ctx, body) {
     for (const x of list) v.oneOf(x, 'emails_off', ['welcome', 'receipts', 'trial_ending', 'payment_failed']);
     next.emails_off = [...new Set(list)].join(',');
   }
-  if (body.texts_off !== undefined) {
-    const list = (Array.isArray(body.texts_off) ? body.texts_off : String(body.texts_off).split(',')).map((x) => String(x).trim()).filter(Boolean);
-    for (const x of list) v.oneOf(x, 'texts_off', ['reminder', 'waitlist', 'canceled', 'payment_failed']);
-    next.texts_off = [...new Set(list)].join(',');
+  if (body.notices_off !== undefined) {
+    const list = (Array.isArray(body.notices_off) ? body.notices_off : String(body.notices_off).split(',')).map((x) => String(x).trim()).filter(Boolean);
+    for (const x of list) v.oneOf(x, 'notices_off', ['reminder', 'waitlist', 'canceled', 'payment_failed', 'open_spot']);
+    next.notices_off = [...new Set(list)].join(',');
   }
   for (const [k, val] of Object.entries(next)) ctx.db.run('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', k, val);
   return getSettings(ctx);
@@ -198,8 +198,8 @@ export function getFamily(ctx, id) {
     id: f.id, name: f.name, created_at: f.created_at,
     card: f.card_payment_method ? { on_file: true, brand: f.card_brand, last4: f.card_last4, exp: f.card_exp ?? null, funding: f.card_funding ?? null, ...cardExpiry(f.card_exp) } : { on_file: false },
     waiver: { signed: Number(f.waiver_version) === Number(getSetting(ctx, 'waiver_version')), signed_by: f.waiver_signed_by, signed_at: f.waiver_signed_at, version_signed: f.waiver_version },
-    guardians: ctx.db.all('SELECT id, name, email, phone, relationship, is_primary, sms_opt_in_at, sms_opt_out_at FROM guardians WHERE family_id = ? ORDER BY is_primary DESC, created_at', id)
-      .map(({ sms_opt_in_at, sms_opt_out_at, ...g }) => ({ ...g, is_primary: !!g.is_primary, texts: !sms_opt_in_at ? 'off' : sms_opt_out_at ? 'stopped' : 'on' })),
+    guardians: ctx.db.all('SELECT id, name, email, phone, relationship, is_primary FROM guardians WHERE family_id = ? ORDER BY is_primary DESC, created_at', id)
+      .map((g) => ({ ...g, is_primary: !!g.is_primary })),
     athlete_ids: ctx.db.all('SELECT id FROM clients WHERE family_id = ? ORDER BY name', id).map((r) => r.id)
   };
 }
@@ -236,7 +236,6 @@ export function removeGuardian(ctx, familyId, guardianId) {
 // Fix a parent's name, email, phone or relationship (a typo in the email is the usual reason a parent can't sign in).
 // An athlete in the family who used the same email (an adult who trains and pays) keeps it in step. A new phone
 // number hasn't agreed to texts, so texts turn off until the parent turns them on again in the portal.
-const last10 = (p) => String(p ?? '').replace(/\D/g, '').slice(-10);
 export function updateGuardian(ctx, familyId, guardianId, body) {
   getFamily(ctx, familyId);
   const g = ctx.db.get('SELECT * FROM guardians WHERE id = ? AND family_id = ?', guardianId, familyId);
@@ -250,14 +249,13 @@ export function updateGuardian(ctx, familyId, guardianId, body) {
   if (emailChanged && ctx.db.get('SELECT id FROM guardians WHERE email = ? AND id != ?', email, guardianId)) throw conflict(`${email} already belongs to another parent account.`);
   const sameEmailKids = emailChanged ? ctx.db.all('SELECT id FROM clients WHERE family_id = ? AND email = ?', familyId, g.email).map((c) => c.id) : [];
   if (sameEmailKids.length && ctx.db.get(`SELECT id FROM clients WHERE email = ? AND id NOT IN (${sameEmailKids.map(() => '?').join(',')})`, email, ...sameEmailKids)) throw conflict(`${email} already belongs to a client.`);
-  const phoneChanged = last10(phone) !== last10(g.phone);
   ctx.db.tx(() => {
-    ctx.db.run(`UPDATE guardians SET name = ?, email = ?, phone = ?, relationship = ?, sms_opt_in_at = CASE WHEN ? THEN NULL ELSE sms_opt_in_at END WHERE id = ?`, name, email, phone, relationship, phoneChanged ? 1 : 0, guardianId);
+    ctx.db.run('UPDATE guardians SET name = ?, email = ?, phone = ?, relationship = ? WHERE id = ?', name, email, phone, relationship, guardianId);
     for (const id of sameEmailKids) ctx.db.run('UPDATE clients SET email = ? WHERE id = ?', email, id);
     // A new sign-in address: whoever signed in or got a code through the old one (often a typo, someone else's inbox) is signed out.
     if (emailChanged) { ctx.db.run('DELETE FROM portal_sessions WHERE guardian_id = ?', guardianId); ctx.db.run('DELETE FROM login_codes WHERE guardian_id = ?', guardianId); }
   });
-  return { ...getFamily(ctx, familyId), texts_turned_off: phoneChanged && !!g.sms_opt_in_at && !g.sms_opt_out_at };
+  return getFamily(ctx, familyId);
 }
 // The family signed the waiver on paper at the desk: record who signed it, against the current version.
 export function recordPaperWaiver(ctx, familyId, body, actor) {

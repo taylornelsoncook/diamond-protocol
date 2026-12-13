@@ -25,7 +25,6 @@ import * as feed from './services/feed.js';
 import * as moderation from './services/moderation.js';
 import * as progress from './services/progress.js';
 import * as formchecks from './services/formchecks.js';
-import * as sms from './services/sms.js';
 import * as leads from './services/leads.js';
 import * as captcha from './services/captcha.js';
 import * as shop from './services/shop.js';
@@ -54,7 +53,7 @@ function athleteSummary(ctx, id, guardianId) {
     emergency_name: c.emergency_name, emergency_phone: c.emergency_phone,
     membership: extras.membership, membership_request: extras.request, membership_answer: extras.last_answer,
     attended_30: extras.attended_30, next_testing_day: extras.next_testing_day,
-    credits: c.credits, prepaid_cents: balanceOf(ctx, id), program: c.program, media: c.media, app_link: c.app_link, engagement: { ...engage.badges(ctx, id, { guardianId }), overdue: extras.overdue_lessons },
+    credits: c.credits, prepaid_cents: balanceOf(ctx, id), program: c.program, media: c.media, notifications: c.notifications, app_link: c.app_link, engagement: { ...engage.badges(ctx, id, { guardianId }), overdue: extras.overdue_lessons },
     upcoming: portal.athleteBookings(ctx, id, { limit: 30 }),
     enrollments: ctx.db.all(`SELECT e.series_id, e.kind, s.name FROM enrollments e JOIN class_series s ON s.id = e.series_id WHERE e.client_id = ? AND e.status = 'active'`, id)
   };
@@ -68,7 +67,7 @@ export const portalRoutes = [
   ['DELETE', '/portal/api/password', 'portal', 'Remove the password; sign in with emailed codes only.', (ctx, r) => families.removePassword(ctx, r.who)],
   ['GET', '/portal/api/public/info', 'public', 'Business name, whether sign-up is open, and whether terms and privacy are published.', (ctx) => signup.signupInfo(ctx)],
   ['GET', '/portal/api/public/captcha', 'public', 'Whether the public forms show the "are you a person" check (Cloudflare Turnstile, on once the owner set its keys) and the site key to show it with.', () => captcha.status()],
-  ['POST', '/portal/api/public/inquiry', 'public', 'Ask about training: parent_name, email, phone, athlete_name, athlete_age, sport, message, texts_ok, and from (the sign-up link\'s channel: qr, website, social, email, text, flyer, ad; anything else is the website form). We reply by email with next steps.', (ctx, r) => leads.submitInquiry(ctx, r.body, r.ip)],
+  ['POST', '/portal/api/public/inquiry', 'public', 'Ask about training: parent_name, email, phone, athlete_name, athlete_age, sport, message, and from (the sign-up link\'s channel: qr, website, social, email, text, flyer, ad; anything else is the website form). We reply by email with next steps.', (ctx, r) => leads.submitInquiry(ctx, r.body, r.ip)],
   ['GET', '/portal/api/public/certificates/:token', 'public', 'A course certificate for its shareable page: athlete name, course, lessons and date. Nothing else.', (ctx, r) => engage.publicCertificate(ctx, r.params.token)],
   ['GET', '/portal/api/public/spot/:token', 'public', 'An open-spot offer: the session, how many spots are left, and the family\'s athletes who fit. No sign-in.', (ctx, r) => spots.publicOffer(ctx, r.params.token)],
   ['POST', '/portal/api/public/spot/:token/book', 'public', 'Book from an open-spot offer: athlete_id, optional pay=card_on_file. First to book gets the spot.', (ctx, r) => spots.bookOffer(ctx, r.params.token, r.body)],
@@ -100,7 +99,6 @@ export const portalRoutes = [
   ['DELETE', '/portal/api/native/devices', 'portal', 'Stop notifications on this phone (the app does this at sign-out): token.', (ctx, r) => native.removeDevice(ctx, r.who, r.body)],
   ['POST', '/portal/api/deletion-request', 'guardian', 'Ask for your family\'s account and data to be deleted. Optional note.', (ctx, r) => legal.requestDeletion(ctx, r.guardian, r.body), 201],
   ['POST', '/portal/api/verify', 'public', 'Exchange the code for a session.', (ctx, r) => families.verifyCode(ctx, r.body, { userAgent: r.userAgent })],
-  ['PATCH', '/portal/api/texts', 'guardian', 'Turn text messages on or off: texts (true or false), phone (your mobile number, needed to turn them on).', (ctx, r) => sms.setTextPrefs(ctx, r.guardian, r.body)],
   ['GET', '/portal/api/check-in', 'guardian', 'From the door QR code (?code=): your athletes booked at that location with check-in open now.', (ctx, r) => checkin.familyCheckIns(ctx, r.guardian.family_id, r.query.code)],
   ['POST', '/portal/api/check-in', 'guardian', 'Check in at the door: code, and booking_id (or none to check in everyone booked there now).', (ctx, r) => checkin.familyCheckIn(ctx, r.guardian.family_id, r.body)],
   ['POST', '/portal/api/logout', 'portal', 'Sign out.', (ctx, r) => { families.portalLogout(ctx, r.familyToken); return { ok: true }; }],
@@ -113,7 +111,7 @@ export const portalRoutes = [
     return {
       // Locked out over a declined membership payment: only the card and payments work until it's paid (lockout.js).
       payment_lock: lock ? { amount_cents: lock.amount_cents, athletes: lock.athletes, invoice_ids: lock.invoices.map((i) => i.id), message: lockMessage(lock) } : null,
-      guardian: { id: r.guardian.id, name: r.guardian.name, email: r.guardian.email, phone: r.guardian.phone, texts: sms.textStatus(r.guardian) },
+      guardian: { id: r.guardian.id, name: r.guardian.name, email: r.guardian.email, phone: r.guardian.phone },
       agreements, open_deletion_request: !!ctx.db.get(`SELECT 1 FROM data_requests WHERE family_id = ? AND kind = 'delete' AND status = 'open'`, r.guardian.family_id),
       family: fam, athletes: portal.familyAthletes(ctx, r.guardian.family_id).map((c) => athleteSummary(ctx, c.id, r.guardian.id)),
       to_finish: portal.toFinish(ctx, r.guardian.family_id, { agreementsOk: agreements.ok }), calendar: portal.calendarStatus(r.guardian),

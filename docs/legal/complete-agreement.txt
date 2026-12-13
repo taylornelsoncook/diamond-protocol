@@ -245,7 +245,7 @@ PART 3. PRIVACY POLICY
 
 {{business_name}} PRIVACY POLICY
 
-This policy explains what information Ad Astra Therapy and Performance LLC, doing business as {{business_name}}, and its successor Ad Astra Human Performance LLC ("we", "us", "our"), collect about you and your athletes, why, who can see it, how long we keep it, how we protect it, and the choices you have. It applies to our website, the parent and athlete portal, the athlete app, our online store and sales pages, our front desk and check-in tablets, our facility, our coaching, and our emails and texts. We wrote it in plain language because most of the people it protects are children and the parents who sign for them.
+This policy explains what information Ad Astra Therapy and Performance LLC, doing business as {{business_name}}, and its successor Ad Astra Human Performance LLC ("we", "us", "our"), collect about you and your athletes, why, who can see it, how long we keep it, how we protect it, and the choices you have. It applies to our website, the parent and athlete portal, the athlete app, our online store and sales pages, our front desk and check-in tablets, our facility, our coaching, and our emails and app notifications. We wrote it in plain language because most of the people it protects are children and the parents who sign for them.
 
 Our promises, in short:
 
@@ -273,7 +273,7 @@ Security video: cameras may record public areas of our facility (never restrooms
 
 Wearable data: only if you connect a wearable (such as WHOOP or Oura) through the portal. We then receive daily recovery, sleep, heart rate variability, strain and workout summaries from that service for the athlete, until you disconnect it. We do not collect fingerprints, facial geometry or other biometric identifiers; video analysis in the app measures movement in a clip and does not identify anyone.
 
-Messages: coach messages, team feed posts and comments, group board messages, and email and text messages between you and us, including your text-message consent and any STOP request.
+Messages: coach messages, team feed posts and comments, group board messages, and email messages between you and us (and, from before we stopped texting, any text messages and text consent on file).
 
 Payment information: the card brand, last four digits, expiry date and funding type (credit or debit), a payment reference from Stripe, and the record of each charge, refund, credit, invoice and receipt. Full card numbers never reach us; they go directly to Stripe.
 
@@ -287,7 +287,7 @@ To provide the Services you asked for: scheduling, coaching, programs, testing, 
 To keep athletes safe: health notes and emergency contacts for coaches, concussion and injury tracking, readiness suggestions, security recordings, and emergency response.
 To coach better: results, logs, clips, wearable data and check-ins are used to adjust the athlete's own training and to show the athlete and parent their progress.
 To run the business: payments, refunds, accounting, tax, daily money checks for errors, security, insurance, and the prevention of fraud and abuse.
-To communicate with you: receipts, schedule changes, sign-in codes, reminders, coach messages, monthly progress reports, and, only if you have asked for them, texts and announcement emails. You can turn texts off by replying STOP and announcement emails off with the link in each one.
+To communicate with you: receipts, schedule changes, sign-in codes, reminders, coach messages, monthly progress reports, app notifications if you turn them on, and announcement emails. You can turn notifications off in the app or your phone's settings, and announcement emails off with the link in each one.
 To meet legal obligations, such as keeping financial records, mandatory reporting of suspected child abuse or neglect, and responding to lawful requests.
 
 We do not use your data for advertising, we do not build profiles for marketing, and we do not make automated decisions with legal or similar effects about you or your athlete. Readiness, progression and program suggestions are coaching aids that a coach or you can override.
@@ -304,7 +304,7 @@ Schools, clubs and team programs: when an athlete trains under a school, club or
 
 Partner physical therapists and other professionals: only when you ask us to, for example to confirm an injury pause or a return to training, and only what that needs.
 
-Service providers who work for us: Stripe (payments), our email provider (Resend), our text-message provider (Twilio, only if texts are on), our hosting provider (Render), our storage provider (Cloudflare, for backups and private clips), Apple and Google (delivery of app notifications; the notification itself carries nothing personal), and the wearable services you connect (WHOOP, Oura). Where a coach uses an AI tool to read a program document or draft a progress note, only the document or the facts needed go to that provider (Anthropic), under terms that do not allow it to train on your data. Each of these providers may use your data only to provide its service to us and is bound by contract to protect it.
+Service providers who work for us: Stripe (payments), our email provider (Resend), our hosting provider (Render), our storage provider (Cloudflare, for backups and private clips), Apple and Google (delivery of app notifications; the notification itself carries nothing personal), and the wearable services you connect (WHOOP, Oura). Where a coach uses an AI tool to read a program document or draft a progress note, only the document or the facts needed go to that provider (Anthropic), under terms that do not allow it to train on your data. Each of these providers may use your data only to provide its service to us and is bound by contract to protect it.
 
 Nobody else, unless you say so or the law requires it. We ask your permission before sharing an athlete's data with anyone else, for example a doctor, physical therapist, school coach, college coach or recruiter. We may disclose information if required by law, subpoena or court order, to our insurers and lawyers in connection with a claim, to emergency responders, or to protect someone's safety, and we will tell you unless the law forbids it. If the business is sold, merged or reorganized, your data goes with it only to a successor who is bound by this policy.
 
@@ -331,7 +331,7 @@ You can do all of these yourself in the portal, or ask us at {{contact_email}}; 
 See and download everything we hold about your family (Family tab, Download my data).
 Correct anything that is wrong (edit the family and athlete details in the portal, or ask a coach).
 Delete your account and your family's personal data (Family tab, or email us). We confirm by email first. Financial records stay without your name, and signed agreements and incident records stay as section 6 explains; everything else is removed.
-Disconnect a wearable, delete a clip, turn texts off (reply STOP), unsubscribe from announcement emails, and sign out other devices, at any time.
+Disconnect a wearable, delete a clip, turn app notifications off, unsubscribe from announcement emails, and sign out other devices, at any time.
 Give, change or withdraw permission for marketing use of an athlete's image.
 Opt out of the sale of your data and of targeted advertising: there is nothing to opt out of, because we do neither.
 
@@ -341,9 +341,9 @@ Colorado residents have these rights under the Colorado Privacy Act and may appe
 
 We protect your data with encryption in transit, encrypted off-site backups, role-based access for staff, multi-factor protections on staff sign-in, audit logs of every change, rate limits and sign-in protections, and locked storage for any paper forms. Card numbers are handled only by Stripe. Staff see only what their role needs. No system is perfectly secure; if we learn of a breach that affects your personal information, we will tell you without unreasonable delay and within 30 days as Colorado law (C.R.S. § 6-1-716) requires, and we will notify the Colorado Attorney General where the law requires it.
 
-9. TEXT MESSAGES
+9. APP NOTIFICATIONS AND TEXT MESSAGES
 
-We send texts only to parents who turned them on (at sign-up, in the portal or by replying to us), for reminders, schedule changes and replies to your questions. Message and data rates may apply. Reply STOP at any time to stop, and HELP for help. Your consent to texts is not a condition of buying anything. Coaches message minors only through the app, through group threads or through the parent.
+We do not send text messages. Reminders, schedule changes, coach messages and account notices come as notifications in the athlete app, and important ones also by email. Notifications are optional: you choose whether to turn them on, you can turn them off at any time in the app or your phone's settings, and the app works the same either way. A notification on a phone's lock screen never shows payment amounts or health information. We do not send advertising by notification. Coaches message minors only through the app, through group threads or through the parent.
 
 10. CHANGES TO THIS POLICY
 

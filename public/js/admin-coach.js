@@ -64,7 +64,7 @@ const SCOPE_HELP = {
   full: 'Full access: everything the open API can do, including adding clients and bookings. Give it only to systems you trust.'
 };
 const SCOPE_TONE = { read: 'muted', results: 'neutral', full: 'warn' };
-const INT_TABS = [['keys', 'API keys'], ['devices', 'Bar speed devices'], ['webhooks', 'Webhooks'], ['email', 'Email outbox'], ['texts', 'Texts'], ['video', 'Exercise video']];
+const INT_TABS = [['keys', 'API keys'], ['devices', 'Bar speed devices'], ['webhooks', 'Webhooks'], ['email', 'Email outbox'], ['video', 'Exercise video']];
 const DELIVERY_BADGE = { succeeded: ['good', 'Delivered'], failed: ['warn', 'Failed'], pending: ['neutral', 'Waiting to retry'], sending: ['neutral', 'Sending'] };
 
 export async function viewIntegrations(main) {
@@ -80,10 +80,9 @@ export async function viewIntegrations(main) {
       tile('keys', 'API keys', String(s.keys.active), s.keys.active ? `${plural(s.keys.requests_30d, 'request')} in 30 days${s.keys.errors_30d ? `, ${plural(s.keys.errors_30d, 'error')}` : ''}` : 'None yet', s.keys.errors_30d ? 'warn' : null),
       tile('webhooks', 'Webhooks', s.webhooks.failing ? `${s.webhooks.failing} failing` : String(s.webhooks.total), s.webhooks.total ? `${s.webhooks.active} on${s.webhooks.total > s.webhooks.active ? `, ${s.webhooks.total - s.webhooks.active} paused` : ''}${s.webhooks.failed_7d ? `, ${s.webhooks.failed_7d} failed this week` : ''}${s.webhooks.waiting ? `, ${s.webhooks.waiting} waiting` : ''}` : 'None yet', s.webhooks.failing || s.webhooks.failed_7d ? 'warn' : null),
       tile('email', 'Email', mode[s.email.mode], s.email.failed_7d ? `${plural(s.email.failed_7d, 'email')} failed this week` : `${s.email.counts.sent} sent`, s.email.mode === 'test' || s.email.failed_7d ? 'warn' : 'good'),
-      tile('texts', 'Texts', mode[s.texts.mode], s.texts.failed_7d ? `${plural(s.texts.failed_7d, 'text')} failed this week` : `${s.texts.counts.sent} sent`, s.texts.failed_7d ? 'warn' : null),
       tile('video', 'Exercise video', s.video.total ? `${s.video.pct}%` : '—', s.video.in_use_missing ? `${plural(s.video.in_use_missing, 'exercise')} in programs need one` : s.video.unplayable ? `${s.video.unplayable} won't play` : 'Every exercise in a program has one', s.video.in_use_missing || s.video.unplayable ? 'warn' : 'good'));
   }
-  const loaders = { keys: keysTab, devices: devicesTab, webhooks: webhooksTab, email: emailTab, texts: textsTab, video: videoTab };
+  const loaders = { keys: keysTab, devices: devicesTab, webhooks: webhooksTab, email: emailTab, video: videoTab };
   let loading = 0;
   async function loadTab() {
     const n = ++loading;
@@ -383,55 +382,6 @@ function emailRow(m, mode, after) {
       mode === 'test' ? null : btn('Send again', again(null), 'ghost'),
       mode === 'test' || m.sensitive ? null : h('div', { class: 'row', style: 'gap:6px' }, other, btn('Send to this address', (e) => { if (!other.value.trim()) return toast('Type the address to send it to.', 'warn'); again(other.value.trim())(e); }, 'ghost'))),
     m.sensitive ? h('p', { class: 'small muted', style: 'margin:6px 0 0' }, 'This email holds a sign-in code, password or private link, so it only goes to the address it was written for.') : null);
-}
-
-// ---- Texts ----
-const TEXT_STATUS = { sent: ['good', 'Sent'], failed: ['warn', 'Failed'], held: ['muted', 'Held'], logged: ['muted', 'Not sent'], received: ['neutral', 'Reply'] };
-async function textsTab(box, ctx) {
-  const f = { status: '', q: '', limit: 30 };
-  const list = h('div', { class: 'stack', style: 'gap:0' }), chips = h('div', { class: 'ts-tabs' });
-  const search = input({ type: 'search', placeholder: 'Search number or text', 'aria-label': 'Search texts', style: 'max-width:320px' });
-  let t; search.addEventListener('input', () => { clearTimeout(t); t = setTimeout(() => { f.q = search.value.trim(); f.limit = 30; draw(); }, 300); });
-  let first = true;
-  async function draw() {
-    const q = new URLSearchParams(Object.entries(f).filter(([, v]) => v !== ''));
-    const r = await get(`/v1/texts?${q}`);
-    if (first) {
-      first = false;
-      const modeText = { test: 'No text service is connected, so texts stay here and are not sent. Add your Twilio settings on the server to start sending.',
-        restricted: `Sending through Twilio, but only to ${r.only_to}. Everything else is held here.`, live: 'Sending through Twilio.' };
-      const phone = input({ type: 'tel', placeholder: '(512) 555-0100', 'aria-label': 'Send a test text to', style: 'max-width:220px' });
-      fill(box, panel('Texts', { subtitle: 'Every text sent to parents, and their replies. Parents turn texts on in the Athlete app and can reply STOP at any time.' },
-        h('p', { class: 'small', style: `margin:0;color:${r.mode === 'test' ? 'var(--amber)' : 'var(--green-bright)'}` }, modeText[r.mode] ?? ''),
-        r.mode === 'test' ? null : h('div', { class: 'row wrap', style: 'gap:8px' }, phone, btn('Send test text', (e) => busy(e.currentTarget, async () => { await post('/v1/texts/test', { to: phone.value }); toast('Test text sent.'); draw(); ctx.refreshStrip(); }), 'secondary')),
-        r.mode === 'test' ? pretendReply(() => { draw(); ctx.refreshStrip(); }) : null,
-        chips, h('div', { class: 'row wrap' }, search), list));
-    }
-    const total = Object.values(r.counts).reduce((a, b) => a + b, 0);
-    fill(chips, [['', 'All', total], ['sent', 'Sent', r.counts.sent], ['failed', 'Failed', r.counts.failed], ['held', 'Held', r.counts.held], ['logged', 'Not sent', r.counts.logged], ['received', 'Replies', r.counts.received]]
-      .map(([k, label, n]) => h('button', { type: 'button', class: 'ts-tab', 'aria-pressed': String(f.status === k), 'aria-selected': String(f.status === k), onClick: () => { f.status = k; f.limit = 30; draw(); } }, label, h('span', { class: 'ts-tab-count' }, String(n)))));
-    fill(list, r.data.length ? r.data.map((m) => { const [tone, word] = TEXT_STATUS[m.status] ?? ['muted', m.status]; return h('details', { class: 'list-item', style: 'display:block' },
-      h('summary', { class: 'row small', style: 'cursor:pointer;min-height:44px;flex-wrap:wrap;gap:6px 10px' }, h('span', { class: 'muted', style: 'white-space:nowrap' }, ago(m.created_at)),
-        h('span', { class: 'grow' }, `${m.direction === 'in' ? 'From' : 'To'} ${phoneText(m.phone)}`, h('span', { class: 'muted' }, ` · ${r.kinds?.[m.kind] ?? m.kind}`)), tag(tone, word)),
-      m.error ? h('p', { class: 'small', style: 'color:var(--amber);margin:8px 0 0' }, m.error) : null,
-      h('p', { class: 'small muted', style: 'white-space:pre-wrap;margin:8px 0 0' }, m.body),
-      h('div', { style: 'margin-top:6px' }, btn('Copy text', () => copy(m.body, 'Text copied.'), 'ghost'))); })
-      : h('p', { class: 'muted' }, f.q || f.status ? 'No texts match.' : 'No texts yet.'),
-      r.data.length >= f.limit ? h('div', { style: 'margin-top:8px' }, btn('Show more', () => { f.limit += 30; draw(); }, 'ghost')) : null);
-  }
-  await draw();
-}
-
-// Test mode only: pretend a family or lead texted in (a reply, STOP, START or HELP) to see what happens.
-function pretendReply(done) {
-  const from = input({ type: 'tel', placeholder: '(512) 555-0100', 'aria-label': 'Their phone number', style: 'max-width:200px' });
-  const body = input({ placeholder: 'What they texted, like STOP or "Tuesday works"', 'aria-label': 'What they texted', style: 'flex:1 1 220px' });
-  return h('details', null, h('summary', { class: 'small', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Pretend someone texted back (test mode)'),
-    h('form', { class: 'row wrap', style: 'gap:8px', onSubmit: (e) => { e.preventDefault(); busy(e.submitter, async () => {
-      const r = await post('/v1/texts/simulate', { from: from.value, body: body.value });
-      toast(r.stopped ? `${phoneText(r.from)} is stopped now: no more texts to that number.` : r.reply ? `Answered automatically: "${r.reply}"` : 'Reply saved. It shows on their lead and the owner was emailed.');
-      body.value = ''; done();
-    }); } }, from, body, btn('Add reply', null, 'secondary', { type: 'submit' })));
 }
 
 // ---- Exercise video ----

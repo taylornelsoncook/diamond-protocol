@@ -1089,16 +1089,11 @@ async function viewFamily(main) {
   const athletes = state.me.athletes.map((a) => athleteCard(a));
   const add = addAthleteForm();
 
-  // Texts.
-  const phoneText = (p) => (/^\+1\d{10}$/.test(p ?? '') ? `(${p.slice(2, 5)}) ${p.slice(5, 8)}-${p.slice(8)}` : p);
-  const phone = input({ type: 'tel', autocomplete: 'tel', inputmode: 'tel', value: phoneText(me.phone) ?? '', placeholder: '(512) 555-0100' });
-  const textsPanel = panel('Text messages', { subtitle: me.texts === 'on' ? `On for ${phoneText(me.phone)}. Reminders the day before a session, waitlist spots, cancellations and payment problems.` : 'Get a reminder the day before each session, and a text when a spot opens, a session is canceled or a payment doesn\'t go through.' },
-    me.texts === 'stopped' ? h('p', { class: 'small warn-text' }, 'You replied STOP, so texts are off. Turn them on again below, or reply START to our number.') : null,
-    me.texts === 'on' ? null : field('Mobile number', phone),
-    h('div', { class: 'row wrap' }, me.texts === 'on'
-      ? btn('Turn off texts', (e) => busy(e.currentTarget, async () => { await api('PATCH', 'texts', { texts: false }); toast('Texts turned off.'); await refresh({ keepScroll: true }); }), 'secondary')
-      : btn('Turn on texts', (e) => busy(e.currentTarget, async () => { await api('PATCH', 'texts', { texts: true, phone: phone.value }); toast('Texts are on. We just sent a confirmation.'); await refresh({ keepScroll: true }); }), 'primary')),
-    h('p', { class: 'small muted' }, 'Message and data rates may apply. Message frequency varies. Reply STOP to stop, HELP for help.'));
+  // App notifications (texts were removed): where each athlete's notices land, and how to turn them on. Never required.
+  const notifRows = state.me.athletes.map((a) => h('li', null, h('span', { class: 'strong' }, a.first_name), ': ', a.notifications?.on ? 'on, a phone gets their reminders and updates' : h('span', { class: 'warn-text' }, 'off, no phone gets their reminders yet')));
+  const textsPanel = panel('Notifications', { subtitle: 'We don\'t send text messages. Reminders the day before a session, waitlist spots, cancellations and payment problems come as app notifications.' },
+    h('ul', { class: 'small', style: 'margin:0;padding-left:18px' }, ...notifRows),
+    h('p', { class: 'small muted', style: 'margin:0' }, 'To turn them on, open the athlete\'s Athlete app on their phone (on iPhone, add it to the home screen first) and tap Turn on. Every notice is also in the app\'s bell, and important ones still come by email. You can turn notifications off at any time.'));
 
   const needs = state.me.agreements?.needs ?? [];
   const agreeBox = h('input', { type: 'checkbox' });
@@ -1194,7 +1189,7 @@ function parentsPanel() {
   const myErr = h('div', { class: 'dp-error', role: 'alert' });
   const mine = h('details', null, h('summary', { class: 'small', style: 'cursor:pointer;min-height:44px;display:flex;align-items:center' }, 'Edit my name and phone'),
     h('form', { class: 'stack', onSubmit: (e) => { e.preventDefault(); myErr.textContent = ''; busy(e.submitter, async () => {
-      try { const r = await api('PATCH', 'me', { name: myName.value, phone: myPhone.value || null }); toast(r.texts_turned_off ? 'Saved. Texts are off for the new number until you turn them on.' : 'Saved.'); await refresh({ keepScroll: true }); }
+      try { const r = await api('PATCH', 'me', { name: myName.value, phone: myPhone.value || null }); toast('Saved.'); await refresh({ keepScroll: true }); }
       catch (x) { myErr.textContent = x.message; }
     }); } }, h('div', { class: 'form-grid' }, field('Your name', myName), field('Your phone', myPhone)), h('p', { class: 'small muted', style: 'margin:0' }, 'To change the email you sign in with, ask your coach.'), myErr, btn('Save', null, 'secondary', { type: 'submit' })));
   const n = input({ autocomplete: 'off' }), em = input({ type: 'email', inputmode: 'email', autocomplete: 'off' }), ph = input({ type: 'tel', inputmode: 'tel' }), rel = input({ placeholder: 'Dad, stepmom, grandparent…' });

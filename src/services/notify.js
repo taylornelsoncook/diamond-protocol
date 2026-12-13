@@ -2,7 +2,7 @@ import { getSetting, payerFor } from './families.js';
 import { balanceOf } from './funds.js';
 import { clientLock, lockTries } from './lockout.js';
 import { sendEmail } from './mail.js';
-import { textFamily } from './sms.js';
+import { notifyAthletes } from './notices.js';
 import { invoicePayLink } from './paylinks.js';
 import { feeSettings } from './fees.js';
 import { priceSql } from './pricelocks.js';
@@ -154,9 +154,10 @@ export async function paymentFailed(ctx, invoiceId) {
     : `Hi ${first(payer.name)},\n\nThe ${money(inv.amount_cents)} payment for ${inv.client_name}'s ${inv.plan_name} didn't go through${inv.last_error ? ` (${inv.last_error})` : ''}. ${fix}\n\n${inv.next_retry_at ? `We'll try again on ${day(ctx, inv.next_retry_at)}. ` : ''}${lockLine(ctx, inv)}\n\n${biz(ctx)}`;
   const recipients = inv.family_id ? familyEmails(ctx, inv.family_id).map((g) => g.email) : [payer.email];
   if (on(ctx, 'payment_failed')) for (const to of recipients) await send(ctx, to, inv.status === 'void' ? `${first(inv.client_name)}'s membership was canceled` : `Payment didn't go through for ${first(inv.client_name)}'s membership`, text);
-  if (inv.family_id) textFamily(ctx, inv.family_id, 'payment_failed', inv.status === 'void' || inv.sub_status === 'canceled'
-    ? `We couldn't charge ${money(inv.amount_cents)} for ${first(inv.client_name)}'s ${inv.plan_name}, so the membership was canceled. To start again, add a working card in the Athlete app: ${base(ctx)}/client`
-    : `The ${money(inv.amount_cents)} payment for ${first(inv.client_name)}'s ${inv.plan_name} didn't go through. ${link ? `Pay now: ${link} (or update your card in the Athlete app).` : `Update your card: ${base(ctx)}/client (Family tab).`} We'll try again ${day(ctx, inv.next_retry_at)}.`);
+  // No amounts or plan on the lock screen (Apple's rule 4.5.4: no personal or confidential details in a push); the email has them.
+  if (inv.family_id) notifyAthletes(ctx, inv.family_id, [inv.client_id], { kind: 'payment_failed', url: '/client', body: inv.status === 'void' || inv.sub_status === 'canceled'
+    ? `A membership payment for ${first(inv.client_name)} didn't go through and the membership was canceled. Check your email for the details.`
+    : `A membership payment for ${first(inv.client_name)} didn't go through. Check your email, or update the card on the Family tab.` });
 }
 
 // ---------- Card reminders and membership refunds (sent by the owner from Billing) ----------

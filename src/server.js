@@ -23,7 +23,7 @@ import { runBilling } from './services/billing.js';
 import { createTestProvider } from './payments/test-provider.js';
 import { handleStripeEvent } from './services/commerce.js';
 import { createJobRunner } from './services/jobs.js';
-import { sendReminders, smsMode, verifyTwilio, handleInbound } from './services/sms.js';
+import { sendReminders } from './services/notices.js';
 import { weeklyDigest } from './services/insights.js';
 import { runMonthly } from './services/monthly.js';
 import { runFollowUps } from './services/leads.js';
@@ -78,8 +78,8 @@ const htmlHeaders = (policy, { framed = 'none' } = {}) => ({
 
 // allowPrivateWebhooks: webhooks may go to addresses inside a private network (this computer, the office network). Only
 // for local development and the tests: on by default in test mode without a PUBLIC_URL, off everywhere else.
-export function createApp({ dbFile = ':memory:', testMode = false, payments = createTestProvider(), publicUrl, mail = {}, sms = {}, jobs = true, hawkinBaseUrl, allowPrivateWebhooks = testMode && !publicUrl } = {}) {
-  const ctx = { db: openDb(dbFile), dbFile, testMode, payments, publicUrl, mail, sms, hawkinBaseUrl, allowPrivateWebhooks, now: () => new Date().toISOString() };
+export function createApp({ dbFile = ':memory:', testMode = false, payments = createTestProvider(), publicUrl, mail = {}, jobs = true, hawkinBaseUrl, allowPrivateWebhooks = testMode && !publicUrl } = {}) {
+  const ctx = { db: openDb(dbFile), dbFile, testMode, payments, publicUrl, mail, hawkinBaseUrl, allowPrivateWebhooks, now: () => new Date().toISOString() };
   syncLibrary(ctx);
   seedPresets(ctx);
   assignMissingIds(ctx);
@@ -127,7 +127,6 @@ export function createApp({ dbFile = ':memory:', testMode = false, payments = cr
         if (out.redirect) { res.writeHead(302, { location: out.redirect, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return res.end(); }
         return page(out.page);
       }
-      if (url.pathname === '/sms/inbound' && req.method === 'POST') return smsInbound(ctx, req, res, `${baseUrl}/sms/inbound`);
       // A parent's private calendar feed (the secret is the key; only its hash is stored). Calendar apps poll it.
       // A coach's own feed (/cal/staff/<secret>.ics) works the same way.
       const cal = url.pathname.match(/^\/cal\/(staff\/)?([\w-]{20,64})\.ics$/);
@@ -264,7 +263,7 @@ export function createApp({ dbFile = ':memory:', testMode = false, payments = cr
   }
   runner.define('billing', HOUR, () => runBilling(ctx), { atStart: true });
   runner.define('extend-schedule', 6 * HOUR, () => extendSchedule(ctx), { atStart: true });
-  runner.define('text-reminders', HOUR, () => sendReminders(ctx));
+  runner.define('session-reminders', HOUR, () => sendReminders(ctx));
   runner.define('weekly-digest', HOUR, () => weeklyDigest(ctx));
   runner.define('lead-follow-ups', HOUR, () => runFollowUps(ctx));
   runner.define('review-requests', HOUR, () => runReviewRequests(ctx));
@@ -375,19 +374,6 @@ async function stripeWebhook(ctx, req, res) {
   catch (e) { return json(res, 400, { error: { code: 'bad_signature', message: e.message } }); }
   try { return json(res, 200, await handleStripeEvent(ctx, event)); }
   catch (e) { console.error('stripe webhook', e); return json(res, 500, { error: { code: 'server_error', message: 'Could not process the event.' } }); }
-}
-
-// Twilio calls this when a parent replies to a text. Signed with the Twilio auth token; answered with TwiML.
-async function smsInbound(ctx, req, res, url) {
-  const raw = await readRaw(req, 100_000);
-  if (smsMode(ctx) === 'test') return json(res, 404, { error: { code: 'not_found', message: 'Texting is not set up on this server.' } });
-  const params = Object.fromEntries(new URLSearchParams(raw));
-  if (!verifyTwilio(ctx, url, params, req.headers['x-twilio-signature'])) return json(res, 403, { error: { code: 'bad_signature', message: 'This request was not signed by Twilio.' } });
-  let reply = null;
-  try { reply = await handleInbound(ctx, params); } catch (e) { console.error('sms inbound', e); }
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  res.writeHead(200, { 'content-type': 'text/xml; charset=utf-8', 'cache-control': 'no-store' });
-  res.end(`<?xml version="1.0" encoding="UTF-8"?><Response>${reply ? `<Message>${esc(reply)}</Message>` : ''}</Response>`);
 }
 
 async function readJson(req, limit = 1_000_000) {

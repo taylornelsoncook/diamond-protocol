@@ -249,17 +249,16 @@ test('booking and cancelling from the profile: credits come back, card payments 
   assert.equal((await owner('GET', `/v1/clients/${c.id}/credits`)).body.balance, 1, 'waived: the session came back');
 });
 
-test('family: staff fix a parent\'s details (athlete email in step, texts off for a new number), re-send sign-in, record a paper waiver, remove a second parent', async () => {
+test('family: staff fix a parent\'s details (athlete email in step), re-send sign-in, record a paper waiver, remove a second parent', async () => {
   const c = await kid('Fay Family');
   const fam = c.family, g = fam.guardians[0];
   // An adult sibling who signs in with the same email as the parent account (they share one address).
   app.ctx.db.run('UPDATE clients SET email = ? WHERE id = ?', g.email, c.id);
-  app.ctx.db.run('UPDATE guardians SET sms_opt_in_at = ?, phone = ? WHERE id = ?', new Date().toISOString(), '+15125550123', g.id);
   const fixed = await desk('PATCH', `/v1/families/${fam.id}/guardians/${g.id}`, { name: 'Faye Parent', email: 'Faye.New@Example.com', phone: '(512) 555-0124' });
   assert.equal(fixed.status, 200, JSON.stringify(fixed.body));
   assert.equal(fixed.body.guardians[0].email, 'faye.new@example.com');
-  assert.equal(fixed.body.guardians[0].texts, 'off', 'a new number has to turn texts on again');
-  assert.equal(fixed.body.texts_turned_off, true);
+  assert.equal(fixed.body.guardians[0].phone, '(512) 555-0124');
+  assert.equal(fixed.body.guardians[0].texts, undefined, 'no text settings any more');
   assert.equal((await owner('GET', `/v1/clients/${c.id}`)).body.email, 'faye.new@example.com', 'the athlete email kept in step');
   const other = await kid('Oli Other');
   assert.equal((await desk('PATCH', `/v1/families/${fam.id}/guardians/${g.id}`, { email: other.family.guardians[0].email })).status, 409);

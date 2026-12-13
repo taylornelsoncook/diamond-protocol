@@ -7,10 +7,10 @@ import { getSetting } from './families.js';
 export const ROLES = {
   owner: 'Owner: everything, including money, staff, contracts and API keys.',
   coach: 'Coach: clients, schedule, testing, programs and point of sale, and the leads the owner gives them (with their own tasks). No discounts, billing, school contracts, refunds (they can undo their own sale for 10 minutes), the day\'s takings, trial-price offers, API keys or staff.',
-  front_desk: 'Front desk: check-ins, sales (no discounts), bookings, rosters, leads (notes, calls, one-to-one emails and texts, tasks, converting; no lead reports, import, export or group messages), adding clients and families, and entering test results. Can view (not change) programs, goals, messages and lessons, and email an athlete their workout app link.'
+  front_desk: 'Front desk: check-ins, sales (no discounts), bookings, rosters, leads (notes, calls, one-to-one emails, tasks, converting; no lead reports, import, export or group messages), adding clients and families, and entering test results. Can view (not change) programs, goals, messages and lessons, and email an athlete their workout app link.'
 };
 const OWNER_ONLY = [
-  /^\/v1\/(plans|subscriptions|invoices|billing|reports|organizations|team-contracts|team-invoices|team-billing|campaigns|api-keys|api-status|webhooks|webhook-deliveries|outbox|texts|video-coverage|digest|pay-links|shop|money-checks|staff|audit|backups|jobs)(\/|$)/, /^\/v1\/clients\/:id\/owed$/, /^\/v1\/clients\/:id\/subscription\/(plan|pending-plan)$/, /^\/v1\/client-export$/,
+  /^\/v1\/(plans|subscriptions|invoices|billing|reports|organizations|team-contracts|team-invoices|team-billing|campaigns|api-keys|api-status|webhooks|webhook-deliveries|outbox|video-coverage|digest|pay-links|shop|money-checks|staff|audit|backups|jobs)(\/|$)/, /^\/v1\/clients\/:id\/owed$/, /^\/v1\/clients\/:id\/subscription\/(plan|pending-plan)$/, /^\/v1\/client-export$/,
   /^\/v1\/sales\/:id\/refund$/, /^\/v1\/data-requests(\/|$)/, /^\/v1\/clients\/:id\/(merge|merge-preview)$/, /^\/v1\/(membership-requests|profile-claims)(\/|$)/, /^\/v1\/sessions\/:id\/trial-offer$/, /^\/v1\/coach-summary$/, /^\/v1\/families\/:id\/export$/, /^\/v1\/integrations\/(hawkin|:provider)(\/|$)/,
   /^\/v1\/leads\/(report|export|import)(\/|$)/,   // CRM (version 45): lead reports, export and import are the owner's
   /^\/v1\/exercises\/import(\/|$)/,   // the video library (version 48): bringing in a list of exercises
@@ -23,7 +23,7 @@ const OWNER_ONLY = [
   /^\/v1\/native(\/|$)/,   // the iPhone app (version 103): Apple push setup and devices are the owner's
   /^\/v1\/vbt\/(waiting|imports?)(\/|$)/   // bar speed (version 81, owner decision): connecting, importing and linking are the owner's; coaches read the data
 ];
-// The owner changes these; others may read them (message templates for one-to-one emails and texts).
+// The owner changes these; others may read them (message templates for one-to-one emails).
 const OWNER_WRITES = [/^\/v1\/profile-tags(\/|$)/, /^\/v1\/message-templates(\/|$)/, /^\/v1\/sprint\/references$/, /^\/v1\/lifts\/(references|add-to-library)$/, /^\/v1\/game-rules$/, /^\/v1\/vbt\/sets(\/:id)?$/];   // bar-speed sets: the owner (or the owner's results key) sends and removes them   // sprint references (version 65): the owner sets them, coaches read them
 // Front desk: an explicit list of what it may do. Everything else is refused.
 const FRONT_DESK = [
@@ -45,19 +45,19 @@ const FRONT_DESK = [
   ['GET', /^\/v1\/kiosks$/], ['POST', /^\/v1\/kiosks$/],   // set up the check-in tablet at the desk
   ['GET', /^\/v1\/inventory$/], ['POST', /^\/v1\/products\/:id\/stock$/],   // receive deliveries and count the shelf
   ['GET', /^\/v1\/review-requests$/], ['GET', /^\/v1\/leads(\/|$)/], ['POST', /^\/v1\/leads$/], ['PATCH', /^\/v1\/leads\/:id$/],   // inquiries at the counter and on the phone
-  // CRM (version 45): work every lead (notes, calls, one-to-one emails and texts, converting), their own tasks, and a
+  // CRM (version 45): work every lead (notes, calls, one-to-one emails, converting), their own tasks, and a
   // family's contact history on the client profile. Reports, import, export and group messages stay with the owner.
-  ['POST', /^\/v1\/leads\/:id\/(activity|email|text|convert)$/], ['GET', /^\/v1\/(tasks|message-templates)(\/|$)/],
+  ['POST', /^\/v1\/leads\/:id\/(activity|email|convert)$/], ['GET', /^\/v1\/(tasks|message-templates)(\/|$)/],
   ['POST', /^\/v1\/tasks$/], ['PATCH', /^\/v1\/tasks\/:id$/], ['DELETE', /^\/v1\/tasks\/:id$/],
-  ['POST', /^\/v1\/clients\/:id\/(activity|email|text|lead)$/]
+  ['POST', /^\/v1\/clients\/:id\/(activity|email|lead)$/]
 ];
 // Front desk may look at clients, but sharing a progress report outside the business is for owners and coaches.
 const FRONT_DESK_DENY = [/^\/v1\/clients\/:id\/(report-links|report\/email)(\/|$)/];
 // Coaches take payments but never see the business's takings.
 // Owner decision: coaches work only the leads the owner gives them (leads.js filters them), so they don't add or delete leads.
-// CRM: a coach can't search every lead and family for duplicates, and doesn't email, text or re-open families one-to-one
+// CRM: a coach can't search every lead and family for duplicates, and doesn't email or re-open families one-to-one
 // (they message athletes and families through coach messages and sessions); they log notes and calls and add their own tasks.
-const COACH_DENY = [['GET', /^\/v1\/leads\/duplicates$/], ['POST', /^\/v1\/clients\/:id\/(email|text|lead)$/],
+const COACH_DENY = [['GET', /^\/v1\/leads\/duplicates$/], ['POST', /^\/v1\/clients\/:id\/(email|lead)$/],
   ['GET', /^\/v1\/sales\/takings$/], ['DELETE', /^\/v1\/families\/:id$/], ['DELETE', /^\/v1\/leads\/:id$/], ['POST', /^\/v1\/leads$/], ['PATCH', /^\/v1\/settings$/], ['PUT', /^\/v1\/integrations\//], ['DELETE', /^\/v1\/integrations\//]];
 
 export function can(role, method, path) {

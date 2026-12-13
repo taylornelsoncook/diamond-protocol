@@ -35,7 +35,7 @@ async function load() {
     render(r);
   } catch (e) {
     if (e.status === 410 || (share && e.status === 404)) return notice('This link no longer works', e.message);
-    if (e.status === 401) return notice('Please sign in first', 'Open this report from the parent portal or the coach dashboard.', h('a', { class: 'dp-btn dp-btn--secondary', href: '/client' }, 'Go to the parent portal'));
+    if (e.status === 401) return notice('Please sign in first', 'Open this report from the Athlete app or the coach dashboard.', h('a', { class: 'dp-btn dp-btn--secondary', href: '/client' }, 'Go to the Athlete app'));
     notice('Report not found', e.status === 404 ? 'Check the link.' : e.message);
   }
 }

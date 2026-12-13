@@ -43,7 +43,7 @@ export function clientPanels(c, en, tests, badgeList = []) {
         return h('div', { class: 'cl-avg small' }, h('span', null, label, k === 'soreness' ? h('span', { class: 'muted' }, ' · lower is better') : null),
           h('span', { class: 'strong' }, en.averages[k] == null ? '—' : fmt(en.averages[k])),
           h('span', { style: 'color:var(--green-bright)' }, pts.length > 1 ? sparkline(pts, { better, width: 96, height: 24, label: `${label} trend` }) : null));
-      }))] : h('p', { class: 'muted small' }, `No check-ins in the last 30 days. ${first} checks in from the app, or a parent does from the portal.`),
+      }))] : h('p', { class: 'muted small' }, `No check-ins in the last 30 days. ${first} checks in from the app, or a parent does from the Athlete app.`),
     en.flagged.length ? [h('div', { class: 'dp-label' }, 'Check-ins that need a look'),
       h('div', { class: 'stack', style: 'gap:8px' }, en.flagged.map((x) => h('div', { class: 'cl-flag small' }, h('span', { class: 'strong' }, x.date === today ? 'Today' : day(x.date, { weekday: 'short' })),
         h('span', { class: 'warn-text' }, ` · ${x.flags.join(' · ')}`), x.note ? h('div', { class: 'muted' }, `"${x.note}"`) : null)))] : null);
@@ -147,7 +147,7 @@ export async function flagsPanel() {
 export function rankingsPanel(settings) {
   const on = h('input', { type: 'checkbox', checked: settings.rankings === 'on', disabled: !canManage() });
   return panel('Rankings', { subtitle: 'Athletes and parents see where a best result ranks: against the same sex and age group, their team, and everyone here. Only counts and percentages, never anyone else\'s name. Groups need 4 or more athletes tested.' },
-    h('label', { class: 'row small', style: 'gap:8px;min-height:40px' }, on, h('span', null, 'Show rankings in the athlete app and parent portal')),
+    h('label', { class: 'row small', style: 'gap:8px;min-height:40px' }, on, h('span', null, 'Show rankings in the Athlete app')),
     canManage() ? h('div', null, btn('Save', (e) => busy(e.currentTarget, async () => { await patch('/v1/engagement/settings', { rankings: on.checked ? 'on' : 'off' }); toast(on.checked ? 'Rankings are on.' : 'Rankings are off.'); }), 'secondary')) : null);
 }
 export function readinessPanel(settings) {
@@ -347,7 +347,7 @@ const remindToast = (r) => {
 // The editor asks before throwing away typed text (Escape or Cancel); a click outside it does nothing.
 // Education tabs (engage.js EDU_CATEGORIES). Courses are athlete or parent education; the other tabs are stand-alone posts.
 const EDU_TABS = [['athlete', 'Athlete education'], ['parent', 'Parent education'], ['coach', 'Coach\'s education'], ['blog', 'Blogs'], ['research', 'Research']];
-const CATEGORY_READERS = { athlete: 'Athletes (and their parents with them)', parent: 'Parents, in the parent portal', coach: 'Staff, and anyone on the public page /learn', blog: 'Athletes and parents, and anyone on your public blog page /blog', research: 'Athletes and parents' };
+const CATEGORY_READERS = { athlete: 'Athletes (and their parents with them)', parent: 'Parents, in the Athlete app', coach: 'Staff, and anyone on the public page /learn', blog: 'Athletes and parents, and anyone on your public blog page /blog', research: 'Athletes and parents' };
 const courseCat = (c) => (c?.audience === 'parents' ? 'parent' : 'athlete');
 async function lessonDialog(lesson, courses, preset = {}) {
   const l = lesson ? await get(`/v1/lessons/${lesson.id}`) : { published: true, course_id: preset.course_id ?? null, category: preset.category ?? 'athlete' };
@@ -405,7 +405,7 @@ async function saleDialog(courseId) {
 }
 function courseDialog(course, preset = {}) {
   const title = input({ value: course?.title ?? '', maxlength: '160' }), desc = textarea(course?.description ?? '', { rows: '3', style: 'min-height:72px' }), pub = h('input', { type: 'checkbox', checked: course ? course.published : true });
-  const audience = select([['athletes', 'Athletes (and their parents with them)'], ['parents', 'Parents only: shows under For parents in the parent portal']], { value: course?.audience ?? preset.audience ?? 'athletes' });
+  const audience = select([['athletes', 'Athletes (and their parents with them)'], ['parents', 'Parents only: shows under For parents in the Athlete app']], { value: course?.audience ?? preset.audience ?? 'athletes' });
   const ageMin = input({ type: 'number', min: '3', max: '25', inputmode: 'numeric', value: course?.age_min ?? '', placeholder: 'Any' }), ageMax = input({ type: 'number', min: '3', max: '25', inputmode: 'numeric', value: course?.age_max ?? '', placeholder: 'Any' });
   const ages = h('div', { class: 'form-grid', hidden: audience.value !== 'parents' }, field('For parents of athletes aged from', ageMin), field('to', ageMax));
   const inOrder = h('input', { type: 'checkbox', checked: course ? course.in_order !== false : true });
@@ -444,7 +444,7 @@ async function lessonDetail(id, courses) {
   const d = openDialog(h('div', { class: 'stack' },
     h('div', { class: 'row' }, h('h2', { class: 'week-title grow', style: 'color:var(--steel)' }, p.title), btn('Close', () => d.close(), 'ghost')),
     h('p', { class: 'small muted', style: 'margin:0' }, [p.course ? `In ${p.course.title}${p.course.published ? '' : ' (draft course)'}` : 'Stand-alone lesson', p.published ? 'Published' : 'Draft'].join(' · ')),
-    forParents ? h('p', { class: 'small muted' }, p.category === 'coach' ? 'Coach\'s education: staff read it here, and anyone can on the public page (/learn) once it\'s published.' : 'A lesson for parents: they read it in the parent portal.') : [
+    forParents ? h('p', { class: 'small muted' }, p.category === 'coach' ? 'Coach\'s education: staff read it here, and anyone can on the public page (/learn) once it\'s published.' : 'A lesson for parents: they read it in the Athlete app.') : [
       h('div', { class: 'dp-label' }, `Finished (${p.finished.length})`),
       p.finished.length ? h('ul', { class: 'small edu-people' }, p.finished.map((x) => person(x, onDay(x.completed_at)))) : h('p', { class: 'small muted' }, 'Nobody yet.'),
       h('div', { class: 'dp-label' }, `Opened, not finished (${p.opened.length})`),
@@ -568,13 +568,13 @@ export async function viewEducation(main) {
       const mine = edu.lessons.filter((l) => (l.category ?? 'athlete') === cat);
       const lone = mine.filter((l) => keep(l, null));
       const starter = cat === 'parent' && !edu.courses.some((c) => c.audience === 'parents') && manage && !needle ? h('div', { class: 'dp-panel stack', style: 'background:transparent' },
-        h('span', { class: 'strong' }, 'Courses for parents'), h('p', { class: 'small muted', style: 'margin:0' }, 'Short courses parents read in the parent portal, shown by their athlete\'s age. Start from three drafts (growth spurts, fueling, recruiting basics), then read, edit and publish them.'),
+        h('span', { class: 'strong' }, 'Courses for parents'), h('p', { class: 'small muted', style: 'margin:0' }, 'Short courses parents read in the Athlete app, shown by their athlete\'s age. Start from three drafts (growth spurts, fueling, recruiting basics), then read, edit and publish them.'),
         h('div', null, btn('Add starter drafts', (e) => busy(e.currentTarget, async () => { toast((await post('/v1/courses/starter-parent')).message); refresh(); }), 'secondary'))) : null;
       const link = `${location.origin}/${cat === 'blog' ? 'blog' : 'learn'}`;
-      const intro = { athlete: 'Athletes read these in their app, and parents with them in the portal. Assign them to athletes or teams.',
-        parent: 'Parents read these in the parent portal under For parents. Courses can be shown only to parents of athletes a certain age.',
+      const intro = { athlete: 'Athletes read these in the Athlete app, parents with them. Assign them to athletes or teams.',
+        parent: 'Parents read these in the Athlete app under For parents. Courses can be shown only to parents of athletes a certain age.',
         coach: 'For your staff, and public: anyone can read published coach\'s education on your website page.',
-        blog: 'Posts athletes see in their app and parents see in the portal, and anyone can read on your public blog page, newest first. Drafts stay private.', research: 'Studies and summaries athletes see in their app and parents see in the portal.' }[cat];
+        blog: 'Posts athletes see in the Athlete app, and anyone can read on your public blog page, newest first. Drafts stay private.', research: 'Studies and summaries athletes see in the Athlete app.' }[cat];
       fill(list,
         h('p', { class: 'small muted', style: 'margin:0' }, intro),
         cat === 'coach' || cat === 'blog' ? h('div', { class: 'row wrap', style: 'gap:8px' }, h('code', { class: 'small', style: 'word-break:break-all' }, link),
@@ -586,7 +586,7 @@ export async function viewEducation(main) {
             h('span', { class: 'small muted' }, 'Max velocity, acceleration and change of direction: what to look for at each position, the common faults and cues, and the numbers the Sprint tab grades against.')),
             h('a', { class: 'dp-btn dp-btn--secondary', href: '/education/sprint-positions.pdf', target: '_blank', rel: 'noopener' }, 'PDF'),
             h('a', { class: 'dp-btn dp-btn--ghost', href: '/education/sprint-positions.html', target: '_blank', rel: 'noopener' }, 'Printable page'))) : null,
-        hasCourses ? panel('Courses', { subtitle: cat === 'parent' ? 'Lessons in order, in the parent portal.' : 'Lessons in order. Athletes see the next lesson when they finish one.', action: manage ? btn('New course', () => courseDialog(null, { audience: cat === 'parent' ? 'parents' : 'athletes' }), 'secondary') : null },
+        hasCourses ? panel('Courses', { subtitle: cat === 'parent' ? 'Lessons in order, in the Athlete app.' : 'Lessons in order. Athletes see the next lesson when they finish one.', action: manage ? btn('New course', () => courseDialog(null, { audience: cat === 'parent' ? 'parents' : 'athletes' }), 'secondary') : null },
           starter,
           courses.length ? courses.map(({ c, lessons }) => courseBlock(c, lessons)) : h('p', { class: 'muted' }, edu.courses.some((c) => courseCat(c) === cat) ? 'No courses match.' : 'No courses yet. A course is a short series of lessons, like "Recovery basics".')) : null,
         panel(hasCourses ? 'Stand-alone lessons' : catLabel, { subtitle: hasCourses ? 'Lessons that aren\'t in a course.' : null, action: manage ? btn(hasCourses ? 'New lesson' : 'New post', () => lessonDialog(null, edu.courses, { category: cat }), 'primary') : null },

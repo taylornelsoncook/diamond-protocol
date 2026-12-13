@@ -6,6 +6,7 @@ import { groupTag, groupTitle, withGroups, rxTable, timeText } from './set-field
 import { formChecksBlock, clipPicker, sendClip } from './formchecks-ui.js';
 import { startupForm, summaryText } from './startup-ui.js';
 import { timelineBlock } from './timeline-ui.js';
+import { SECTIONS, SECTION_KEYS } from './athlete-sections.js';
 import { feedBlock } from './feed-ui.js';
 import { maxesBlock } from './maxes-ui.js';
 import { gamesBlock, nextText, toneChip } from './games-ui.js';
@@ -63,7 +64,7 @@ let spoken = [];
 const say = (msg) => { spoken.push(msg); if (spoken.length === 1) queueMicrotask(() => { live.textContent = spoken.join(' '); spoken = []; }); };
 
 // A link like /app?token=…#education opens that tab, and changing the # while the app is open switches tabs.
-const TAB_KEYS = ['workout', 'team', 'sprint', 'accountability', 'performance', 'education', 'profile'];
+const TAB_KEYS = SECTION_KEYS;   // the same sections, order and names as the family account's strip (athlete-sections.js)
 const hashTab = () => { const k = location.hash.replace(/^#\/?/, '').toLowerCase(); return TAB_KEYS.includes(k) ? k : null; };
 const state = { tab: hashTab() ?? 'workout', home: null, open: null, done: null, historyOpen: new Set(), details: new Map(),
   pick: null, pickWorkout: null,                       // a workout opened from the calendar instead of the one the app opens on
@@ -75,9 +76,12 @@ const engage = createEngage({ api: { get: (p) => api('GET', `/app/api/${p}`), po
 const tabs = h('nav', { class: 'eg-tabs c-tabs', 'aria-label': 'Sections' });
 function drawTabs() {
   const dots = engageDots(engage.data);
-  fill(tabs, [['workout', 'Workout'], ['team', 'Team'], ['sprint', 'Sprint'], ...ENGAGE_TABS, ['profile', 'Profile']].map(([k, label]) => h('button', { type: 'button', class: 'eg-tab', 'aria-current': state.tab === k ? 'page' : null, onClick: () => show(k) },
+  fill(tabs, SECTIONS.map(([k, label]) => h('button', { type: 'button', class: 'eg-tab', 'aria-current': state.tab === k ? 'page' : null, onClick: () => show(k) },
     tabIcon(k), h('span', { class: 'eg-tab-l' }, label), dots[k] ? [h('span', { class: 'eg-tab-dot', 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, k === 'education' ? ' (new reading)' : ' (new message)')] : null)));
 }
+// A section's heading: the mark and the name. Inside the family account the account's own header stands in, so the
+// section isn't named twice.
+const tabHead = (title) => (embedded ? null : h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, title)));
 function show(tab, anchor = null) {
   state.tab = tab;
   if (anchor) setTimeout(() => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
@@ -95,21 +99,21 @@ function show(tab, anchor = null) {
   stopRest();
   const where = h('div', { class: 'eg-view' });
   if (tab === 'profile') {  // one place for everything: the timeline, maxes, streaks and the account pages
-    fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, 'Profile')), where);
+    fill(view, tabHead('Profile'), where);
     renderProfile(where);
     return;
   }
   if (tab === 'team') {   // the groups the athlete is in: attendance, sprint bests and the team board (groups-ui.js)
-    fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, 'Team')), where);
+    fill(view, tabHead('Team'), where);
     athleteGroups(where, { api });
     return;
   }
   if (tab === 'sprint') {   // sprint reps sent to the coach and the analysis they send back (sprint-ui.js)
-    fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, 'Sprint')), where);
+    fill(view, tabHead('Sprint'), where);
     athleteSprint(where, { api });
     return;
   }
-  fill(view, h('div', { class: 'row' }, h('img', { class: 'c-mark', src: '/brand/mark.png', alt: 'Diamond Protocol' }), h('h1', { class: 'c-title grow', style: 'font-size:30px' }, ENGAGE_TABS.find(([k]) => k === tab)[1])), where);
+  fill(view, tabHead(ENGAGE_TABS.find(([k]) => k === tab)[1]), where);
   engage.render(where, tab);
 }
 window.addEventListener('hashchange', () => { const k = hashTab() ?? 'workout'; if (k !== state.tab && root.contains(tabs)) show(k); });
@@ -141,7 +145,7 @@ function renderProfile(where) {
   const maxes = h('div');
   api('GET', '/app/api/maxes').then((d) => { if (d?.lifts?.length) fill(maxes, h('section', { class: 'dp-panel' }, h('h2', { class: 'dp-panel-title' }, 'Your maxes'), maxesBlock(d, { who: 'athlete', canEdit: true, save: (b) => api('POST', '/app/api/maxes', b), remove: (id) => api('DELETE', `/app/api/maxes/${id}`), reload: () => show('profile') }))); }).catch(() => {});
   const links = embedded ? null : h('section', { class: 'dp-panel stack-tight' }, h('h2', { class: 'dp-panel-title' }, 'Your account'),
-    h('p', { class: 'small muted' }, 'Family, payments, bookings, programs and your sign-in live in the portal. Sign in with your email if it asks.'),
+    h('p', { class: 'small muted' }, 'Family, payments, bookings and programs are in the same app at /client. Sign in with your email if it asks.'),
     h('div', { class: 'row wrap' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=family' }, 'Family & payments'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=book' }, 'Book a session'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=progress' }, 'Progress & reports'), h('a', { class: 'dp-btn dp-btn--secondary', href: '/client?tab=programs' }, 'Programs & store')));
   fill(where,
     h('section', { class: 'dp-panel stack-tight' }, h('div', { class: 'c-title', style: 'font-size:24px' }, c.name ?? 'You'), c.athlete_id ? h('div', { class: 'small muted' }, 'Athlete ID ', h('span', { style: 'font-family:var(--font-mono)' }, c.athlete_id)) : null, streaks),

@@ -262,11 +262,11 @@ export async function bookOffer(ctx, tok, body = {}) {
   if (!o.client_ids.split(',').includes(clientId)) throw notFound('Athlete');
   const lock = clientLock(ctx, clientId);
   if (lock) throw new HttpError(402, 'payment_locked', lockMessage(lock));
-  if (!view.waiver_signed) throw new HttpError(409, 'waiver_required', 'Sign the waiver in the parent portal first (Family tab), then come back to this link.');
+  if (!view.waiver_signed) throw new HttpError(409, 'waiver_required', 'Sign the waiver in the Athlete app first (Family tab), then come back to this link.');
   const trial = o.price_cents != null, price = view.trial?.price_cents;
-  if (trial && (o.booked_at || trialInFlight.has(o.id))) throw conflict('This trial offer has already been used. Book another session from the parent portal.');
+  if (trial && (o.booked_at || trialInFlight.has(o.id))) throw conflict('This trial offer has already been used. Book another session from the Athlete app.');
   const member = view.session.kind === 'group' && !!ctx.db.get(`SELECT 1 FROM subscriptions WHERE client_id = ? AND status IN ('active','trialing','past_due')`, clientId);
-  if (trial && price > 0 && !member && !view.card_last4) throw new HttpError(402, 'payment_required', `Add a card in the parent portal (Family tab), then come back to this link to book for ${money(price)}.`);
+  if (trial && price > 0 && !member && !view.card_last4) throw new HttpError(402, 'payment_required', `Add a card in the Athlete app (Family tab), then come back to this link to book for ${money(price)}.`);
   // One booking per trial link, even when two athletes on it are booked at the same moment (the card charge takes time).
   if (trial) trialInFlight.add(o.id);
   let b;

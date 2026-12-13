@@ -117,7 +117,7 @@ export function fold(line) {
   return out.join('\r\n ');
 }
 export function calendarFeed(ctx, secret, host = 'diamondprotocol') {
-  const gone = new HttpError(404, 'not_found', 'This calendar link was reset or turned off. Get the new one in the parent portal.');
+  const gone = new HttpError(404, 'not_found', 'This calendar link was reset or turned off. Get the new one in the Athlete app.');
   if (typeof secret !== 'string' || !/^[\w-]{20,64}$/.test(secret)) throw gone;
   const g = ctx.db.get('SELECT id, family_id FROM guardians WHERE calendar_token_hash = ?', hashCal(secret));
   if (!g) throw gone;
@@ -133,7 +133,7 @@ export function calendarFeed(ctx, secret, host = 'diamondprotocol') {
     lines.push('BEGIN:VEVENT', `UID:${b.id}@${host}`, `DTSTAMP:${icsTime(ctx.now())}`, `DTSTART:${icsTime(b.starts_at)}`, `DTEND:${icsTime(b.ends_at)}`,
       `SUMMARY:${icsText(`${names.get(r.client_id) ?? 'Athlete'}: ${b.session_name}${b.status === 'waitlisted' ? ' (waitlist)' : ''}`)}`,
       `LOCATION:${icsText(place)}`,
-      `DESCRIPTION:${icsText([b.coach_name ? `Coach: ${b.coach_name}` : null, b.status === 'waitlisted' ? `On the waitlist (number ${b.waitlist_place} in line). We'll email you if a spot opens.` : null, 'Cancel or see details in the parent portal.'].filter(Boolean).join('\n'))}`,
+      `DESCRIPTION:${icsText([b.coach_name ? `Coach: ${b.coach_name}` : null, b.status === 'waitlisted' ? `On the waitlist (number ${b.waitlist_place} in line). We'll email you if a spot opens.` : null, 'Cancel or see details in the Athlete app.'].filter(Boolean).join('\n'))}`,
       `STATUS:${b.status === 'waitlisted' ? 'TENTATIVE' : 'CONFIRMED'}`, 'END:VEVENT');
   }
   lines.push('END:VCALENDAR');
@@ -219,7 +219,7 @@ export function resolveMembershipRequest(ctx, id, body = {}, actor) {
   const upd = ctx.db.run(`UPDATE membership_requests SET status = ?, resolved_at = ?, resolved_by = ?, resolution_note = ? WHERE id = ? AND status = 'open'`, status, ctx.now(), actor?.name ?? 'Staff', note, id);
   if (!upd.changes) throw conflict('This request was already answered or withdrawn.');
   const g = r.guardian_id ? ctx.db.get('SELECT name, email FROM guardians WHERE id = ?', r.guardian_id) : null;
-  if (g) mail(ctx, g.email, `About ${first(r.client_name)}'s membership`, `Hi ${first(g.name)},\n\n${status === 'done' ? `We've taken care of your request about ${first(r.client_name)}'s membership.` : `We looked at your request about ${first(r.client_name)}'s membership and can't make that change right now.`}${note ? `\n\n${note}` : ''}\n\nYou can see the membership on the Programs tab of the parent portal: ${ctx.publicUrl ?? ''}/client\n\n${biz(ctx)}`);
+  if (g) mail(ctx, g.email, `About ${first(r.client_name)}'s membership`, `Hi ${first(g.name)},\n\n${status === 'done' ? `We've taken care of your request about ${first(r.client_name)}'s membership.` : `We looked at your request about ${first(r.client_name)}'s membership and can't make that change right now.`}${note ? `\n\n${note}` : ''}\n\nYou can see the membership on the Programs tab of the Athlete app: ${ctx.publicUrl ?? ''}/client\n\n${biz(ctx)}`);
   return listMembershipRequests(ctx, { status: 'all', clientId: r.client_id }).find((x) => x.id === id);
 }
 
@@ -287,7 +287,7 @@ export function removeFamilyCard(ctx, guardian) {
   if (uses) throw conflict(`${first(uses.name)}'s membership is paid with this card. Replace the card instead, or ask us to cancel the membership first.`);
   const payer = commerce.payerById(ctx, 'families', f.id);
   commerce.clearCard(ctx, payer);
-  tellOtherParents(ctx, f.id, guardian.id, 'The family card was removed', `${guardian.name} removed the card ending ${f.card_last4 ?? ''} from your family account. Add a card again on the Family tab of the parent portal before booking anything that's paid.`);
+  tellOtherParents(ctx, f.id, guardian.id, 'The family card was removed', `${guardian.name} removed the card ending ${f.card_last4 ?? ''} from your family account. Add a card again on the Family tab of the Athlete app before booking anything that's paid.`);
   return getFamily(ctx, f.id).card;
 }
 
@@ -311,7 +311,7 @@ export async function addParent(ctx, guardian, body = {}) {
   const fam = addGuardian(ctx, guardian.family_id, { name: body.name, email: body.email, phone: body.phone || undefined, relationship: body.relationship || undefined });
   const added = fam.guardians.find((g) => !before.has(g.id));
   await portalInvite(ctx, added.id);
-  tellOtherParents(ctx, guardian.family_id, added.id, `${added.name} was added to your family account`, `${guardian.name} added ${added.name} (${added.email}) as a parent. They can sign in to the parent portal, book sessions and see progress.`);
+  tellOtherParents(ctx, guardian.family_id, added.id, `${added.name} was added to your family account`, `${guardian.name} added ${added.name} (${added.email}) as a parent. They can sign in to the Athlete app, book sessions and see progress.`);
   return fam;
 }
 function deviceName(ua) {

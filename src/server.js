@@ -303,7 +303,7 @@ function authenticate(ctx, req, route, r, url) {
     r.who = whoForToken(ctx, r.familyToken);
     r.guardian = r.who?.guardian ?? null;
     if (!r.who) throw new HttpError(401, 'unauthenticated', 'Sign in with your email to continue.');
-    if (route.auth === 'guardian' && !r.guardian) throw new HttpError(401, 'parents_only', 'This part of the portal is for parents. Your workouts are in the app.');
+    if (route.auth === 'guardian' && !r.guardian) throw new HttpError(401, 'parents_only', 'This part of the app is for parents. Your workouts are on the Workout tab.');
     if (!bearerFam && req.method !== 'GET' && !sameSite()) throw new HttpError(403, 'bad_origin', 'Requests from other sites are not allowed.');
     // A family whose membership payment keeps declining can only fix it (lockout.js).
     const lock = !r.guardian || OPEN_WHILE_LOCKED.has(`${route.method} ${route.path}`) ? null : familyLock(ctx, r.guardian.family_id);

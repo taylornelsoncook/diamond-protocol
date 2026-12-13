@@ -46,6 +46,7 @@ test('installs eight programs once, with the owner\'s days and blocks', () => {
   const hold = p1.workouts[0].exercises.find((x) => x.name === 'Supine Dead Bug Hold');
   assert.equal(hold.time_seconds, 20);
   assert.match(hold.prescription, /20 sec/);
+  assert.ok(p1.workouts.every((w) => w.exercises.every((x) => x.rest_seconds == null)), 'no rest times');
   // Keiser steps have a cable swap an athlete may pick.
   const keiser = listExercises(ctx).find((e) => e.name === 'Keiser Anti-Rotation Step-Out');
   assert.deepEqual(listAlternatives(ctx, keiser.id).map((x) => x.name), ['Cable Anti-Rotation Step-Out']);

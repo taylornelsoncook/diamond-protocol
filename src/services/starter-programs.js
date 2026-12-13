@@ -9,7 +9,7 @@
 // two patterns run as supersets, exactly as the owner laid them out. Patterns the picture doesn't cover (a second
 // horizontal push and anti-extension so the two days that use them differ, a unilateral pull, a unilateral vertical
 // push, and a biceps/triceps/forearm combination) are our own progressions from common strength-and-conditioning
-// practice. Sets, reps, rest and RPE are starting values for the coach to change; nothing about them is the owner's.
+// practice. Sets, reps and RPE are starting values (no rest times, by the owner's ask) for the coach to change; nothing about them is the owner's.
 import { newId } from '../util.js';
 import { insertSlot, syncBlocks, tagFields } from './programs.js';
 import { rxText } from './rx.js';
@@ -230,9 +230,8 @@ const band = (level) => (level <= 3 ? 0 : level <= 6 ? 1 : 2);
 function rx(how, level, { main, block }) {
   const b = band(level);
   const sets = block === 1 ? [3, 3, 4][b] : how === 'arm' || how === 'grip_hold' ? [2, 3, 3][b] : 3;
-  const rest = block === 1 ? [60, 75, 90][b] : 60;
   const rpe = [6, 7, 8][b];
-  const f = { sets, rest_seconds: rest };
+  const f = { sets };   // no rest times (owner: "take out the rest times"); the athlete's own rest timer applies
   switch (how) {
     case 'reps': f.reps = main ? ['10-12', '8-10', '5-6'][b] : ['10-12', '8-10', '6-8'][b]; f.target_rpe = rpe; break;
     case 'side': f.reps = ['10/side', '8/side', '6/side'][b]; f.target_rpe = rpe; break;
@@ -282,7 +281,7 @@ function installSimpleStrength(ctx) {
       if (ctx.db.get(`SELECT id FROM programs WHERE name = ? COLLATE NOCASE AND kind = 'program'`, name)) continue;   // the owner already has one
       const id = newId('prog');
       ctx.db.run(`INSERT INTO programs (id, name, description, level, weeks, created_at, kind, sport, setting, author_id, author_name) VALUES (?, ?, ?, ?, ?, ?, 'program', NULL, 'facility', NULL, 'Diamond Protocol')`,
-        id, name, `Step ${level} of 8 of every movement pattern. Four days (A to D), two supersets a day. Weeks 1 and 2 learn the numbers, week 3 adds a set, week 4 is lighter. Sets, reps and rest are starting points: change them, or swap one exercise up or down a step for an athlete who is ahead or behind in that pattern.`,
+        id, name, `Step ${level} of 8 of every movement pattern. Four days (A to D), two supersets a day. Weeks 1 and 2 learn the numbers, week 3 adds a set, week 4 is lighter. Sets and reps are starting points: change them, or swap one exercise up or down a step for an athlete who is ahead or behind in that pattern.`,
         `Level ${level}`, WEEKS, ctx.now());
       ctx.db.run('INSERT INTO program_phases (id, program_id, name, kind, start_week, end_week, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('ph'), id, 'Build', 'build', 1, 3, null, ctx.now());
       ctx.db.run('INSERT INTO program_phases (id, program_id, name, kind, start_week, end_week, note, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', newId('ph'), id, 'Lighter week', 'deload', 4, 4, null, ctx.now());

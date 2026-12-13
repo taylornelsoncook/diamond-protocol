@@ -6,7 +6,7 @@ import { h, fill, toast, busy, btn, field, input, select, panel } from './ui.js'
 import { setFields } from './set-fields.js';
 
 const MAX_MB = 20, MAX_PHOTO_MB = 3.7;
-const LOAD_OPTIONS = [['', 'Weight: coach sets it'], ['squat_1rm', '% of back squat max'], ['bench_1rm', '% of bench press max'], ['power_clean_1rm', '% of power clean max']];
+const LOAD_OPTIONS = [['', 'Weight: coach sets it'], ['own', "% of the athlete's max for this exercise"], ['squat_1rm', '% of back squat max'], ['bench_1rm', '% of bench press max'], ['power_clean_1rm', '% of power clean max']];
 const plural = (n, word, many = `${word}s`) => `${n} ${n === 1 ? word : many}`;
 const textarea = (value = '', attrs = {}) => { const t = h('textarea', { class: 'dp-input', ...attrs }); t.value = value ?? ''; return t; };
 

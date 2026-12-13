@@ -9,7 +9,7 @@ import { getSetting } from './families.js';
 import { MAX_SETS, GROUP_KINDS, SET_FIELDS, REST_MAX, TIME_MAX, splitRx, rxText, parseRx, tagGroups, splitDistance, normalizeTempo, parseTime } from './rx.js';
 import { trimPhases, copyPhases } from './planner.js';
 import { datedWorkouts, pickNext, parseDate, daysFor, today as localToday, weekOf, weekStats } from './training-calendar.js';
-import { estimatedMax, raiseFromLog, exerciseMaxFor } from './maxes.js';
+import { estimatedMax, raiseFromLog, exerciseMaxFor, bestEstimateFor, ESTIMATE_DAYS } from './maxes.js';
 import { repTable, estimate as repEstimate } from './reptable.js';
 import { equipmentSwaps, getProfile as trainingProfile } from './startup.js';
 import { cuesFor } from './cues.js';
@@ -870,9 +870,14 @@ export function slotFields(body = {}, cur = null) {
 // (back squat, bench press or power clean 1RM). The weight updates on its own when a new max is recorded, rounded
 // to the nearest 5 lb. Athletes only see weights from results their family can see (the share rule).
 export const LOAD_TESTS = { squat_1rm: 'back squat', bench_1rm: 'bench press', power_clean_1rm: 'power clean' };
+// Owner's ask (December 13): any exercise with a max sets weights. load_test 'own' = a percent of the max on file for the
+// exercise in the slot itself (exercise_maxes, or for the three lifts the newer of that and a tested result).
+export const OWN_MAX = 'own';
+export const LOAD_KEYS = [OWN_MAX, ...Object.keys(LOAD_TESTS)];
+export const loadName = (x) => (x.load_test === OWN_MAX ? `${x.name ?? 'this exercise'}` : LOAD_TESTS[x.load_test] ?? x.load_test);
 export function loadInput(body) {
   if (!body.load_test) return { test: null, pct: null };
-  const test = v.oneOf(body.load_test, 'load_test', Object.keys(LOAD_TESTS));
+  const test = v.oneOf(body.load_test, 'load_test', LOAD_KEYS);
   const pct = Number(body.load_pct);
   if (!Number.isInteger(pct) || pct < 30 || pct > 110) throw badRequest('Enter the percent of their max as a whole number from 30 to 110, like 75.');
   return { test, pct };
@@ -909,16 +914,25 @@ export function latestMax(ctx, clientId, testKey, { visibleOnly = false } = {}) 
 // estimate from the athlete's logged sets (maxes.js) stands in and the text says so.
 export function loadFor(ctx, clientId, x, { drop = 0, ...opts } = {}) {
   if (!x.load_test) return null;
-  const onFile = latestMax(ctx, clientId, x.load_test, opts);
-  const est = onFile ? null : estimatedMax(ctx, clientId, x.load_test);
+  const own = x.load_test === OWN_MAX;
+  let onFile, est;
+  if (own) {
+    const m = exerciseMaxFor(ctx, clientId, x.exercise_id, { parentView: !!opts.visibleOnly });
+    onFile = m ? { value: m.value, recorded_at: m.date, estimated: m.kind === 'estimated' } : null;
+    const e = onFile ? null : bestEstimateFor(ctx, clientId, x.exercise_id, { days: ESTIMATE_DAYS });
+    est = e ? { value: e, date: null } : null;
+  } else {
+    onFile = latestMax(ctx, clientId, x.load_test, opts);
+    est = onFile ? null : estimatedMax(ctx, clientId, x.load_test);
+  }
   const max = onFile ?? (est ? { value: est.value, recorded_at: est.date } : null);
-  const lift = LOAD_TESTS[x.load_test];
+  const lift = own ? (x.name ?? ctx.db.get('SELECT name FROM exercises WHERE id = ?', x.exercise_id)?.name ?? 'this exercise') : LOAD_TESTS[x.load_test];
   const pct = drop ? Math.max(30, x.load_pct - drop) : x.load_pct;
   const lighter = pct < x.load_pct ? { planned_pct: x.load_pct } : {};
-  if (!max) return { pct, lift, ...lighter, missing: true, text: `${pct}% of your ${lift} max${lighter.planned_pct ? ' (lighter today)' : ''}. Tap This is my max on the exercise (or Profile → Settings), or log a few sets and we'll work it out.` };
+  if (!max) return { pct, lift, own, ...lighter, missing: true, text: `${pct}% of your ${lift} max${lighter.planned_pct ? ' (lighter today)' : ''}. Tap This is my max on the exercise (or Profile → Settings), or log a few sets and we'll work it out.` };
   const lb = Math.max(5, Math.round((max.value * pct) / 100 / 5) * 5);
-  const maxText = `${max.value} lb ${lift} max${est ? ' (estimated from your sets)' : ''}`;
-  return { pct, lift, lb, max_lb: max.value, tested_at: max.recorded_at, estimated: !!est, ...lighter,
+  const maxText = `${max.value} lb ${lift} max${est || onFile?.estimated ? ' (estimated from your sets)' : ''}`;
+  return { pct, lift, own, lb, max_lb: max.value, tested_at: max.recorded_at, estimated: !!est, ...lighter,
     text: lighter.planned_pct ? `${lb} lb (lighter today: ${pct}% instead of ${x.load_pct}% of your ${maxText})` : `${lb} lb (${pct}% of your ${maxText})` };
 }
 
@@ -1118,11 +1132,12 @@ export function swapsFor(ctx, clientId, workoutId) {
   return new Map(rows.map((r) => [r.workout_exercise_id, r]));
 }
 // A slot as this athlete does it: the swapped-in exercise takes the slot's sets and reps; a weight from a tested max
-// doesn't carry over (it belonged to the other lift), and `swapped` says what it replaced and why.
+// doesn't carry over (it belonged to the other lift), but a percent of the slot's own max does (it reads the swapped-in
+// exercise's max), and `swapped` says what it replaced and why.
 export function slotFor(x, swap) {
   if (!swap) return x;
   return { ...x, exercise_id: swap.exercise_id, name: swap.name, video_url: swap.video_url, poster_url: swap.poster_url, instructions: swap.instructions, category: swap.category,
-    load_test: null, load_pct: null, swapped: { id: swap.id, from: x.name, reason: swap.reason, by: swap.created_by, by_kind: swap.by_kind ?? 'coach' } };
+    ...(x.load_test === OWN_MAX ? {} : { load_test: null, load_pct: null }), swapped: { id: swap.id, from: x.name, reason: swap.reason, by: swap.created_by, by_kind: swap.by_kind ?? 'coach' } };
 }
 const blank = (x) => x === undefined || x === null || x === '';
 

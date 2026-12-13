@@ -7,7 +7,7 @@
 // suggested (the coach presses Use it), anything else is offered as a new exercise.
 // Needs ANTHROPIC_API_KEY (the owner adds it in Render; ANTHROPIC_WORKSPACE_ID beside it when the key isn't inside a workspace). The file goes to Anthropic to be read and nothing else.
 import { newId, v, badRequest, notFound, HttpError } from '../util.js';
-import { CATEGORIES, LOAD_TESTS, GROUP_KINDS, getProgram, loadInput, slotFields, insertSlot, rxText, splitRx } from './programs.js';
+import { CATEGORIES, LOAD_TESTS, LOAD_KEYS, GROUP_KINDS, getProgram, loadInput, slotFields, insertSlot, rxText, splitRx } from './programs.js';
 import { splitDistance, normalizeTempo, slotLabels, MAX_SETS, TIME_MAX } from './rx.js';
 import { rateLimit } from './security.js';
 
@@ -81,7 +81,7 @@ const DRAFT_SCHEMA = {
           name: { type: 'string' }, library_match: { type: 'string' },
           sets: { type: 'integer' }, reps: { type: 'string' }, distance: { type: 'string' }, time_seconds: { type: 'integer' }, tempo: { type: 'string' }, rest_seconds: { type: 'integer' }, rpe: { type: 'number' }, load_text: { type: 'string' },
           group: { type: 'string' }, group_kind: { type: 'string', enum: [...Object.keys(GROUP_KINDS), ''] },
-          load_lift: { type: 'string', enum: [...Object.keys(LOAD_TESTS), ''] }, load_pct: { type: 'integer' }, note: { type: 'string' },
+          load_lift: { type: 'string', enum: [...LOAD_KEYS, ''] }, load_pct: { type: 'integer' }, note: { type: 'string' },
           check: { type: 'string', description: 'One short sentence when this exercise needs the coach to check or fix something; "" when it reads clearly.' } } } } } } },
     unclear: { type: 'array', items: { type: 'string' } }
   }
@@ -97,7 +97,7 @@ The app's format:
 The app's format:
 - A program has weeks (1 to 52). Each week has days (1 to 7). Each day is one workout with a short title (for example "Lower body" or "Day 1"). A workout has exercises in order.
 - Each exercise has separate fields: sets (a whole number, 1 to 99; 0 when the ${spoken ? 'coach gives' : 'file gives'} none), reps as short text exactly as the file means it ("8", "8-10", "5/side", "max"; "" when none), distance per rep or set when the exercise is run or carried over a distance ("20 yd", "40 m"; "" when none; never put a distance in reps), time_seconds (how long each set runs, in seconds, when the exercise is held or done for a time: "30 sec" is 30, "2 min" is 120; 0 when none; never put a time in reps), tempo as four counts down-pause-up-pause ("3-1-1-0"; "" when none), rest_seconds (the rest after each set in seconds, 0 when none is given), rpe (the target RPE 1 to 10, 0 when none), and load_text (a load written as text, like "135 lb", "BW", "moderate", "60% 1RM" for a lift that isn't below; "" when none).
-- When the file gives a weight as a percent of a tested max of the back squat, bench press or power clean, set load_lift to squat_1rm, bench_1rm or power_clean_1rm and load_pct to the whole-number percent (30 to 110). Otherwise load_lift is "" and load_pct is 0. Coaching cues go in note (short).
+- When the file gives a weight as a percent of a tested max of the back squat, bench press or power clean, set load_lift to squat_1rm, bench_1rm or power_clean_1rm and load_pct to the whole-number percent (30 to 110); a percent of the max of any other exercise on its own line ("70% 1RM" on a deadlift) is load_lift "own"; a percent of the max of any other exercise on its own line ("70% 1RM" on a deadlift) is load_lift "own". Otherwise load_lift is "" and load_pct is 0. Coaching cues go in note (short).
 - If the file says a workout repeats (for example "weeks 1-4" or "repeat for 3 weeks"), list it once for every week it covers. If weeks change the sets or percents, use each week's own numbers.
 - If the ${spoken ? 'coach names no weeks' : 'file has no weeks'}, everything is week 1. Number days in the order they appear (Day 1, Day 2...), or by weekday (Monday = 1).${spoken ? ' A single workout with no day is week 1, day 1; give it a short title from what the coach said ("Lower body", "Speed day").' : ''}
 - Supersets, circuits and blocks: list each exercise on its own in order, and give every exercise in the same group the same letter in group ("A" for the first group of the workout, "B" for the next...) with group_kind superset, circuit or block (a block is a section like a warm-up or a finisher). An exercise on its own has group "" and group_kind "". A1/A2/B1 labels in the file mean group A, group B.
@@ -299,7 +299,7 @@ async function draft(ctx, file, user) {
     const later = [];   // notes about one exercise, written once its label is known
     out.exercises = slotLabels((Array.isArray(w.exercises) ? w.exercises : []).slice(0, MAX_EXERCISES).map((x) => {
       const name = clean(x?.name, 120);
-      const lift = Object.hasOwn(LOAD_TESTS, x?.load_lift) ? x.load_lift : '';
+      const lift = LOAD_KEYS.includes(x?.load_lift) ? x.load_lift : '';
       const pct = Math.trunc(Number(x?.load_pct));
       const mine = [];
       const f = draftFields(x, (what) => mine.push(what));

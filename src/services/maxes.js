@@ -150,10 +150,18 @@ const shapeRow = (r) => ({ id: r.id, value: r.value, date: r.recorded_on, source
   previous: r.previous_value, confirmed_jump: !!r.confirmed_jump, saved_at: r.created_at, own: ['athlete', 'parent', 'estimated'].includes(r.source) });
 const rowsOf = (ctx, clientId, exerciseId = null) => ctx.db.all(`SELECT * FROM exercise_maxes WHERE client_id = ? AND removed_at IS NULL ${exerciseId ? 'AND exercise_id = ?' : ''} ORDER BY created_at DESC, rowid DESC`, clientId, ...(exerciseId ? [exerciseId] : []));
 // The best estimated one-rep max from every set the athlete ever logged on this exercise (the rep table, 1 to 12 reps), or null.
-export function bestEstimateFor(ctx, clientId, exerciseId) {
+// Whether this max sets any of the athlete's weights: one of the three program lifts, or an exercise their active
+// program prescribes as a percent of its own max (load_test 'own').
+export function drivesWeights(ctx, clientId, exerciseId, test = testOfExercise(ctx, exerciseId)) {
+  if (test) return true;
+  return !!ctx.db.get(`SELECT 1 FROM workout_exercises we JOIN workouts w ON w.id = we.workout_id JOIN assignments a ON a.program_id = w.program_id
+    WHERE a.client_id = ? AND a.active = 1 AND we.exercise_id = ? AND we.load_test = 'own' LIMIT 1`, clientId, exerciseId);
+}
+export function bestEstimateFor(ctx, clientId, exerciseId, { days = 0 } = {}) {
   const E1RM = estimateSql(ctx);
+  const since = days ? addDaysToDate(localDate(ctx.now(), getSetting(ctx, 'timezone')), -days) : null;
   const r = ctx.db.get(`SELECT MAX(${E1RM}) AS e1rm FROM workout_sets s JOIN workout_logs l ON l.id = s.workout_log_id
-    WHERE l.client_id = ? AND s.exercise_id = ? AND s.weight > 0 AND s.reps BETWEEN 1 AND 12`, clientId, exerciseId);
+    WHERE l.client_id = ? AND s.exercise_id = ? AND s.weight > 0 AND s.reps BETWEEN 1 AND 12 ${since ? 'AND l.completed_at >= ?' : ''}`, clientId, exerciseId, ...(since ? [since] : []));
   return r?.e1rm ? round5(r.e1rm) : null;
 }
 // The max on file for one exercise: the newest exercise max, or for a program-load lift the newer of that and a testing
@@ -212,7 +220,7 @@ export function saveExerciseMax(ctx, clientId, body = {}, { by = 'athlete', name
   const note = body.note != null && String(body.note).trim() ? String(body.note).trim().slice(0, 200) : null;
   const { id, date: today } = insertMax(ctx, clientId, ex, rounded, { source: by, name, note, previous: prev?.value ?? null, confirmed: !!ask, test,
     workoutExerciseId: body.workout_exercise_id ? String(body.workout_exercise_id).slice(0, 64) : null });
-  return { saved: { id, exercise_id: ex.id, name: ex.name, value: rounded, date: today, previous: prev?.value ?? null, drives_weights: !!test, confirmed_jump: !!ask },
+  return { saved: { id, exercise_id: ex.id, name: ex.name, value: rounded, date: today, previous: prev?.value ?? null, drives_weights: drivesWeights(ctx, clientId, ex.id, test), confirmed_jump: !!ask },
     current: exerciseMaxFor(ctx, clientId, ex.id, { parentView: by !== 'coach' }) };
 }
 // One saved max (a row in exercise_maxes and, for a program-load lift, a typed result so the weights follow it).
@@ -250,7 +258,7 @@ export function raiseFromLog(ctx, clientId, logId) {
     if (test) { const [lo, hi] = limitOf(ctx, test); if ((lo != null && value < lo) || (hi != null && value > hi)) continue; }   // an impossible set (a typo) never becomes a max
     const cur = exerciseMaxFor(ctx, clientId, ex.id, { parentView: true });
     if (cur && value <= cur.value) continue;
-    const item = { exercise_id: ex.id, name: ex.name, value, previous: cur?.value ?? null, weight: b.weight, reps: b.reps, drives_weights: !!test };
+    const item = { exercise_id: ex.id, name: ex.name, value, previous: cur?.value ?? null, weight: b.weight, reps: b.reps, drives_weights: drivesWeights(ctx, clientId, ex.id, test) };
     if (cur && value > cur.value * (1 + JUMP_CONFIRM)) { held.push(item); continue; }
     insertMax(ctx, clientId, ex, value, { source: 'estimated', previous: cur?.value ?? null, test, fromWeight: b.weight, fromReps: b.reps, logId });
     raised.push(item);

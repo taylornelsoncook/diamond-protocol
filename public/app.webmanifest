@@ -4,5 +4,5 @@
   "shortcuts": [
     { "name": "Today's workout", "short_name": "Workout", "url": "/app" },
     { "name": "Check in", "url": "/app#accountability" },
-    { "name": "Sprint", "url": "/app#sprint" }
+    { "name": "Mobile Coach", "url": "/app#sprint" }
   ] }

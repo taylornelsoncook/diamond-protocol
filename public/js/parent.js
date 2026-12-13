@@ -1217,7 +1217,7 @@ function signInPanel() {
 // strip of sections above and the bar below), with their app in the frame. Home holds the app's sections; Progress is
 // its Performance tab; Family is the sign-in, the devices and Sign out. Booking and payments are a parent's, so an
 // athlete who should see them is made the family's account holder (Add a parent with their own email).
-const ATHLETE_TABS = [['workout', 'Workout'], ['team', 'Team'], ['profile', 'Profile'], ['sprint', 'Sprint'], ['accountability', 'Accountability'], ['performance', 'Performance'], ['education', 'Education']];
+const ATHLETE_TABS = [['workout', 'Workout'], ['team', 'Team'], ['profile', 'Profile'], ['sprint', 'Mobile Coach'], ['accountability', 'Accountability'], ['performance', 'Performance'], ['education', 'Education']];
 function renderAthleteHome() {
   const s = state.session;
   if (!['home', 'progress', 'family'].includes(state.tab)) state.tab = 'home';

@@ -97,7 +97,8 @@ export function formChecksBlock(opts) {
       // The answer: the coach's note and clip; on the client page, a box to write one.
       if (answered) {
         replyBox.append(h('div', { class: 'fc-note stack-tight' },
-          h('span', { class: 'small strong' }, `${fc.coach_name ?? 'Your coach'} answered ${fc.answered_at ? when(fc.answered_at) : ''}`),
+          // A clip a coach filmed and analysed in Mobile Coach is filed as answered by them, with nothing written yet.
+          h('span', { class: 'small strong' }, !fc.reply && !fc.has_reply_video ? `Filmed by ${fc.coach_name ?? 'your coach'}` : `${fc.coach_name ?? 'Your coach'} answered ${fc.answered_at ? when(fc.answered_at) : ''}`),
           fc.reply ? h('p', { style: 'margin:0;white-space:pre-wrap' }, fc.reply) : null,
           fc.has_reply_video ? h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Play the coach\'s clip', player(fc, 'reply', replyHolder), 'outline')) : null, replyHolder));
       }

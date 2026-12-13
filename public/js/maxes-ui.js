@@ -105,3 +105,59 @@ export function maxesBlock(data, { who = 'athlete', first = null, canEdit = true
     return row;
   }
 }
+
+// A max for every exercise (the client page's Testing tab): what's on file, tested (marked "This is my max", typed by
+// a coach or a parent, or a testing day) or estimated (raised from a logged set by the rep table), and every change
+// with who made it. Coaches correct one (a new max, kept in the history) or remove one (the one before goes back).
+// data: GET /v1/clients/:id/exercise-maxes. save(body) posts { exercise_id, value, note, confirm }; remove(id).
+const sourceWords = (r, first) => (r.source === 'estimated' ? `raised from a logged set, ${lb(r.from?.weight)} × ${r.from?.reps}` : r.source === 'coach' ? `entered by ${r.by ?? 'a coach'}` : r.source === 'parent' ? `entered by ${r.by ?? 'a parent'}` : `marked "This is my max" by ${first ?? 'the athlete'}`);
+export function exerciseMaxesBlock(data, { first = null, canEdit = false, save, remove, reload } = {}) {
+  if (!data?.data?.length) return h('p', { class: 'small muted', style: 'margin:0' }, `No exercise maxes yet. They land here when ${first ?? 'the athlete'} taps This is my max in a workout, or when a logged set beats the max on file.`);
+  return h('div', { class: 'eg-list mx-list' }, data.data.map((m) => {
+    const row = h('div', { class: 'eg-item' });
+    let editing = false;
+    const draw = () => {
+      const cur = m.current;
+      const val = input({ type: 'number', inputmode: 'decimal', min: '1', max: '1500', step: '0.5', value: cur?.value ?? '', 'aria-label': `${m.name} max in pounds`, style: 'max-width:120px' });
+      const msg = h('span', { class: 'small', role: 'status' });
+      let confirming = null;
+      const form = h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, val, h('span', { class: 'small muted' }, 'lb'),
+        btn('Save', (e) => busy(e.currentTarget, async () => {
+          const value = Number(val.value);
+          if (!(value > 0)) throw new Error('Enter the max in pounds.');
+          try { await save({ exercise_id: m.exercise_id, value, ...(confirming === value ? { confirm: true } : {}) }); }
+          catch (err) { if (err.code !== 'confirm_needed' && !/confirm: true/.test(err.message)) throw err; confirming = value; msg.textContent = `${err.message.replace(/ Send confirm: true to save it\.$/, '')} Press Save again to keep it.`; return; }
+          toast(`${m.name} max saved: ${lb(value)}.`); editing = false; reload?.();
+        }), 'primary'), btn('Cancel', () => { editing = false; draw(); }, 'ghost'), msg);
+      fill(row,
+        h('div', { class: 'row', style: 'gap:10px;align-items:center' },
+          h('div', { class: 'grow stack-tight' }, h('span', { class: 'strong' }, m.name),
+            h('span', { class: 'small muted' }, cur ? `${cur.kind === 'estimated' ? 'Estimated' : 'Tested'} · ${cur.source === 'result' ? 'from Testing' : sourceWords(cur, first)} · ${day(cur.date)}` : 'Nothing on file'),
+            m.test ? h('span', { class: 'small muted' }, 'Sets the program weights for this lift.') : null),
+          h('div', { class: 'eg-best' }, h('span', { class: 'strong mx-num' }, cur ? lb(cur.value) : '—'), h('span', { class: 'small muted' }, cur?.kind === 'estimated' ? 'estimated' : cur ? 'tested' : ''))),
+        editing ? form : canEdit ? h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Correct', () => { editing = true; draw(); }, 'secondary', { 'aria-label': `Correct ${first ?? 'the athlete'}'s ${m.name} max` }),
+          m.history[0] ? btn('Remove latest', (e) => { if (!confirm(`Remove the ${lb(m.history[0].value)} ${m.name} max (${sourceWords(m.history[0], first)}, ${day(m.history[0].date)})? The one before it goes back on file.`)) return; busy(e.currentTarget, async () => { await remove(m.history[0].id); toast('Removed.'); reload?.(); }); }, 'ghost') : null) : null,
+        h('details', { class: 'small' }, h('summary', null, `${m.history.length} ${m.history.length === 1 ? 'change' : 'changes'}`),
+          h('div', { class: 'stack-tight' }, m.history.map((r) => h('span', null, `${day(r.date)}: ${lb(r.value)}, ${sourceWords(r, first)}${r.previous != null ? ` (was ${lb(r.previous)})` : ''}${r.confirmed_jump ? ' · a big jump, confirmed' : ''}`)))));
+    };
+    draw();
+    return row;
+  }));
+}
+
+// The rep table every estimated max uses (the owner's chart): reps to failure → percent of a one-rep max, and the
+// multiplier. canEdit for the owner: change a percent, or put the chart back.
+export function repTableBlock(view, { canEdit = false, save, reload } = {}) {
+  const boxes = new Map();
+  const table = h('table', { class: 'dp-table' }, h('thead', null, h('tr', null, h('th', null, 'Reps to failure'), h('th', null, '% of 1RM'), h('th', null, 'Multiplier'))),
+    h('tbody', null, view.rows.map((r) => {
+      const cell = canEdit && r.reps > 1 ? input({ type: 'number', min: '40', max: '100', step: '0.5', value: r.pct, 'aria-label': `Percent for ${r.reps} reps`, style: 'max-width:90px' }) : h('span', null, `${r.pct}%`);
+      if (canEdit && r.reps > 1) boxes.set(r.reps, cell);
+      return h('tr', null, h('td', null, String(r.reps)), h('td', null, cell, r.pct !== r.default_pct ? h('span', { class: 'small muted' }, ` (chart: ${r.default_pct}%)`) : null), h('td', null, `${r.multiplier.toFixed(2)}×`));
+    })));
+  return h('div', { class: 'stack-tight' }, table,
+    h('p', { class: 'small muted', style: 'margin:0' }, `Sets over ${view.max_reps} reps give no estimate. A logged set that works out above an athlete's max raises it; it never lowers it.`),
+    canEdit ? h('div', { class: 'row wrap', style: 'gap:8px' },
+      btn('Save the table', (e) => busy(e.currentTarget, async () => { await save({ rows: Object.fromEntries([...boxes].map(([k, el]) => [k, Number(el.value)])) }); toast('Rep table saved.'); reload?.(); }), 'primary'),
+      view.custom ? btn('Put the chart back', (e) => busy(e.currentTarget, async () => { await save({ reset: true }); toast('Back to the chart.'); reload?.(); }), 'ghost') : null) : null);
+}

@@ -57,7 +57,7 @@ const squat = (bottomKnee = 56, trunkBottom = 40) => ({ length: 3, at: (t) => {
 
 test('every lift in the library has phases, checks with a measure, a band and a source, and a camera note', () => {
   assert.ok(LIFT_KEYS.length >= 20);
-  for (const key of LIFT_KEYS) {
+  for (const key of LIFT_KEYS.filter((k) => !k.startsWith('move_'))) {
     const s = specFor({ db: { get: () => null } }, key, {});
     assert.ok(s.phases.length >= 2, key);
     assert.ok(s.film && s.about && s.setup && s.look.length && s.cues.length, `${key} words`);
@@ -157,7 +157,7 @@ test('rating: the measuring error gives the benefit of the doubt; scores; the gu
 test('the library answers every lift with its sources and the accuracy note', () => {
   const ctx = { db: { get: () => null, all: () => [] } };
   const lib = library(ctx);
-  assert.equal(lib.lifts.length, LIFT_KEYS.length);
+  assert.equal(lib.lifts.length + lib.general.length, LIFT_KEYS.length);
   assert.ok(lib.sources.harbili2014.url);
   assert.match(lib.accuracy, /3 to 6°/);
 });

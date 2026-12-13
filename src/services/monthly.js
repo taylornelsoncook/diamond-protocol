@@ -3,6 +3,7 @@ import { getSetting } from './families.js';
 import { sendEmail } from './mail.js';
 import { emailOptedOut } from './leads.js';
 import { emit } from './events.js';
+import { estimateSql } from './reptable.js';
 
 // Monthly progress reports for parents (version 59): once a month is over, a report is written for each athlete from
 // what they logged (workouts done against the program's pace, sets, time, effort, sessions attended, check-ins, the
@@ -23,7 +24,7 @@ export function monthRange(ctx, m) {
 export const monthLabel = (m) => new Date(`${m}-15T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 const stepText = (s) => (s.kind === 'weight' ? `+${s.amount} lb` : s.kind === 'reps' ? `+${s.amount} rep${s.amount === 1 ? '' : 's'} a set` : `+${s.amount} set${s.amount === 1 ? '' : 's'}`);
 
-// The month's facts for one athlete. Strength is the best estimated one-rep max per lift (Epley: weight × (1 + reps/30),
+// The month's facts for one athlete. Strength is the best estimated one-rep max per lift (the owner's rep table, reptable.js,
 // sets of 1 to 12 reps with a weight) against the best before the month.
 export function facts(ctx, clientId, month) {
   const { from, to } = monthRange(ctx, month);
@@ -43,7 +44,7 @@ export function facts(ctx, clientId, month) {
     + (SELECT COUNT(*) FROM team_attendance t JOIN class_sessions s ON s.id = t.session_id WHERE t.client_id = ? AND s.starts_at >= ? AND s.starts_at < ?) AS n`, clientId, from, to, clientId, from, to).n;
   const days = Math.round((Date.parse(to) - Date.parse(from)) / 86400000);
   const checkins = ctx.db.get('SELECT COUNT(*) AS n FROM daily_checkins WHERE client_id = ? AND date >= ? AND date < ?', clientId, `${month}-01`, `${nextMonth(month)}-01`).n;
-  const best = (f, t) => ctx.db.all(`SELECT s.exercise_id, s.exercise_name AS name, MAX(s.weight * (1 + CASE WHEN s.reps <= 1 THEN 0 ELSE s.reps / 30.0 END)) AS e1rm, MAX(s.weight) AS top
+  const best = (f, t) => ctx.db.all(`SELECT s.exercise_id, s.exercise_name AS name, MAX(${estimateSql(ctx)}) AS e1rm, MAX(s.weight) AS top
     FROM workout_sets s JOIN workout_logs l ON l.id = s.workout_log_id WHERE l.client_id = ? AND l.completed_at >= ? AND l.completed_at < ? AND s.weight > 0 AND s.reps IS NOT NULL AND s.reps BETWEEN 1 AND 12 AND s.exercise_id IS NOT NULL GROUP BY s.exercise_id`, clientId, f, t);
   const before = new Map(best('0000', from).map((b) => [b.exercise_id, b]));
   const strength = best(from, to).map((b) => { const p = before.get(b.exercise_id); return { exercise_id: b.exercise_id, name: b.name, e1rm: Math.round(b.e1rm), top: b.top, before: p ? Math.round(p.e1rm) : null, change: p ? Math.round(b.e1rm - p.e1rm) : null }; })

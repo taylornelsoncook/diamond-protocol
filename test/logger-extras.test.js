@@ -112,11 +112,11 @@ test('one exercise over time: sessions newest first, set by set, with each sessi
   assert.deepEqual(hist.sessions.map((s) => s.workout), ['Day two', 'Day one'], 'newest first');
   assert.deepEqual(hist.sessions[0].sets, [{ set_no: 1, weight: 165, reps: 3, note: 'New top set' }, { set_no: 2, weight: 150, reps: 20 }]);
   assert.equal(hist.sessions[0].top_weight, 165);
-  assert.equal(hist.sessions[0].e1rm, Math.round(165 * (1 + 3 / 30)), 'a 20-rep set is left out of the estimate');
+  assert.equal(hist.sessions[0].e1rm, Math.round(165 / 0.93), 'the rep table (3 reps = 93%); a 20-rep set is left out of the estimate');
   assert.equal(hist.sessions[0].volume_lb, 165 * 3 + 150 * 20);
-  assert.equal(hist.sessions[1].e1rm, Math.round(155 * (1 + 5 / 30)));
+  assert.equal(hist.sessions[1].e1rm, Math.round(155 / 0.87));
   assert.deepEqual(hist.sessions[1].sets[1], { set_no: 2, weight: 155, reps: 5, rpe: 8 });
-  assert.equal(hist.best.weight.value, 165); assert.equal(hist.best.e1rm.value, 182);
+  assert.equal(hist.best.weight.value, 165); assert.equal(hist.best.e1rm.value, 178);
   assert.equal(hist.best.volume_set.value, 3000); assert.equal(hist.best.volume_set.reps, 20);
   // Only their own sets: Ava's squats aren't in Cole's history, and another exercise has its own.
   assert.equal((await me('GET', `/app/api/exercises/${row.id}/history`)).body.sessions.length, 1);

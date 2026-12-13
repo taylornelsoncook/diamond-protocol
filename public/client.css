@@ -122,6 +122,13 @@
 .c-step--big{width:52px;height:52px;font-size:24px;background:var(--surface-raised)}
 .c-num--big{min-height:52px;padding:8px 2px;font-size:22px}
 .c-ftiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.c-ftiles--3{grid-template-columns:repeat(3,minmax(0,1fr))}
+.c-ftile--max .c-ftile-v{color:var(--green-bright)}
+.c-ex-maxes{display:grid;gap:8px}
+.c-ex-max{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.c-ex-max > .grow{flex:1 1 0;min-width:0}
+.c-ex-max-acts{flex-basis:100%;display:flex;gap:6px;flex-wrap:wrap}
+.c-ex-max:first-child{border-top:0}
 .c-ftile{display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;min-height:56px;padding:6px 14px;background:var(--surface-raised);border:0;border-radius:var(--radius-sm);color:inherit;font:inherit;text-align:left;cursor:default}
 button.c-ftile{cursor:pointer}
 .c-ftile-l{font:600 11px/1 var(--font-sans);letter-spacing:.06em;text-transform:uppercase;color:var(--steel-muted);white-space:nowrap}
@@ -253,3 +260,4 @@ button.c-ftile{cursor:pointer}
 .c-sum-ex--skipped .strong{color:var(--steel-muted)}
 .c-sum-sets{display:flex;flex-wrap:wrap;gap:4px 10px}
 .c-sum-set{white-space:nowrap}
+.c-settings-head{margin:18px 0 0;font:700 13px/18px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--steel-dim,var(--steel))}

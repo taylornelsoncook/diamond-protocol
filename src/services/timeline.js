@@ -45,8 +45,14 @@ export function timelineFor(ctx, clientId, { kind = null, before = null, limit =
       WHERE r.client_id = ? AND r.voided = 0 ${scope} ORDER BY r.recorded_at DESC LIMIT ?`, id, MAX_EACH);
     // One line per test, metric and day: the best attempt of the day.
     const seen = new Map();
+    const exMax = want('max') ? ctx.db.all('SELECT * FROM exercise_maxes WHERE client_id = ? AND removed_at IS NULL ORDER BY created_at DESC LIMIT ?', id, MAX_EACH) : [];
+    const linked = new Set(ctx.db.all('SELECT perf_result_id FROM exercise_maxes WHERE client_id = ? AND perf_result_id IS NOT NULL', id).map((m) => m.perf_result_id));
+    for (const m of exMax) push({ at: m.created_at, kind: 'max', text: `${m.source === 'estimated' ? 'Max raised' : 'New max'}: ${m.exercise_name} ${num(m.value, 1)} lb`,
+      detail: m.source === 'estimated' ? `From a set of ${num(m.from_weight, 1)} lb × ${m.from_reps}${m.previous_value != null ? ` (was ${num(m.previous_value, 1)} lb)` : ''}` : `${m.source === 'coach' ? `Entered by ${m.by_name || 'a coach'}` : m.source === 'parent' ? 'Entered by a parent' : 'Marked "This is my max"'}${m.previous_value != null ? ` (was ${num(m.previous_value, 1)} lb)` : ''}`,
+      ref: { exercise_max_id: m.id, exercise_id: m.exercise_id } });
     for (const r of rows) {
-      const typed = !r.session_id && ['athlete', 'parent', 'coach'].includes(r.source) && LOAD_TESTS[r.test_key];
+      if (linked.has(r.id)) continue;   // the same max as an exercise max below: one line
+      const typed = !r.session_id && ['athlete', 'parent', 'coach', 'estimated'].includes(r.source) && LOAD_TESTS[r.test_key];
       const key = `${r.test_id}|${r.metric}|${r.side ?? ''}|${r.recorded_at.slice(0, 10)}|${typed ? 'max' : 'result'}`;
       const cur = seen.get(key);
       if (cur && (r.better === 'lower' ? r.value >= cur.value : r.value <= cur.value)) { cur.attempts += 1; continue; }
@@ -54,7 +60,7 @@ export function timelineFor(ctx, clientId, { kind = null, before = null, limit =
     }
     for (const r of seen.values()) {
       const value = `${num(r.value, r.decimals ?? 2)} ${r.unit}`;
-      if (r.typed) { if (want('max')) push({ at: r.recorded_at, kind: 'max', text: `New max: ${LOAD_TESTS[r.test_key]} ${value}`, detail: r.source === 'coach' ? `Entered by ${(r.device ?? '').replace(/^coach:\s*/, '') || 'a coach'}` : r.source === 'parent' ? 'Entered by a parent' : 'Entered in the app', ref: { result_id: r.id, test: r.test_key } }); }
+      if (r.typed) { if (want('max')) push({ at: r.recorded_at, kind: 'max', text: `New max: ${LOAD_TESTS[r.test_key]} ${value}`, detail: r.source === 'estimated' ? 'Raised from a logged set' : r.source === 'coach' ? `Entered by ${(r.device ?? '').replace(/^coach:\s*/, '') || 'a coach'}` : r.source === 'parent' ? 'Entered by a parent' : 'Entered in the app', ref: { result_id: r.id, test: r.test_key } }); }
       else if (want('result')) push({ at: r.recorded_at, kind: 'result', text: `${r.test_name}${r.metric !== r.primary_key ? `, ${r.metric_name.toLowerCase()}` : ''}${r.side ? ` (${r.side})` : ''}: ${value}`,
         detail: [r.day_name ? `Testing day: ${r.day_name}` : null, r.attempts > 1 ? `best of ${r.attempts}` : null].filter(Boolean).join(' · '), ref: { result_id: r.id, test: r.test_key, session_id: r.session_id } });
     }

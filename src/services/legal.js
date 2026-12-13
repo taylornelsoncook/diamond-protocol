@@ -22,6 +22,7 @@ import { forExport as profileTagsOf } from './profiletags.js';
 import { forExport as priceLocksOf } from './pricelocks.js';
 import { forExport as openGymOf } from './opengym.js';
 import { forExport as mediaOf, published as mediaPublished } from './media.js';
+import { exerciseMaxesExport } from './maxes.js';
 
 // ---------- Terms and privacy ----------
 export const published = (ctx, kind) => !getSetting(ctx, `${kind}_text`).trim().startsWith('[');
@@ -123,7 +124,8 @@ export function exportFamily(ctx, familyId) {
       outside_workouts: per(`SELECT started_at, ended_at, minutes, activity, strain, calories, avg_hr, max_hr, source FROM athlete_workouts WHERE client_id = ? ORDER BY started_at`, k.id),
       form_checks: formChecksOf(ctx, k.id),   // the notes around the clips; the clips themselves are removed with the family
       sprint_analyses: sprintClipsOf(ctx, k.id),   // grades, timing and the coach's notes; never the clips
-      lift_checks: liftChecksOf(ctx, k.id),   // what the video analysis measured and the coach's notes; no video is ever kept
+      lift_checks: liftChecksOf(ctx, k.id),   // what the video analysis measured and the coach's notes; a kept video is one of the form_checks above
+      exercise_maxes: exerciseMaxesExport(ctx, k.id),   // every max saved per exercise, who saved it, what it replaced
       progression_steps: progressionsOf(ctx, k.id),
       exercise_swaps: swapsOf(ctx, k.id),
       ...groupsOf(ctx, k.id),   // groups and group_messages (version 87): the groups the athlete is in and what they wrote on the boards

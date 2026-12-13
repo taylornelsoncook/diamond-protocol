@@ -309,8 +309,9 @@ export function createEngage({ api, audience = 'athlete', onData = () => {} }) {
     const box = h('div');
     const draw = () => api.get('maxes').then((d) => {
       if (!d?.lifts?.length) return fill(box);
-      fill(box, section(parent ? `${name()}'s maxes` : 'Your maxes', `The weights in ${parent ? `${name()}'s` : 'your'} program come from these. Enter one from a testing day or a heavy set; with nothing on file it's estimated from logged sets (the last ${d.estimate_days} days).`,
-        maxesBlock(d, { who: parent ? 'parent' : 'athlete', first: name(), canEdit: true, save: (b) => api.post('maxes', b), remove: api.del ? (id) => api.del(`maxes/${id}`) : null, reload: draw })));
+      // Shown here, changed under Profile → Settings or with "This is my max" in a workout (owner's ask: the entry moved off Performance).
+      fill(box, section(parent ? `${name()}'s maxes` : 'Your maxes', `The weights in ${parent ? `${name()}'s` : 'your'} program come from these. To change one, tap This is my max on the exercise in a workout, or go to Profile → Settings → Your maxes.`,
+        maxesBlock(d, { who: parent ? 'parent' : 'athlete', first: name(), canEdit: false })));
     }).catch(() => fill(box));
     draw();
     return box;

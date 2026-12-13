@@ -3,7 +3,6 @@ import { getSetting } from './families.js';
 import { getSession, listSessions, book } from './schedule.js';
 import { sendEmail } from './mail.js';
 import { clientLock, lockMessage } from './lockout.js';
-import { textFamily } from './sms.js';
 import { emit } from './events.js';
 
 // Filling open spots. Today lists every class families book single spots in (group classes, clinics, and camp days
@@ -134,8 +133,8 @@ export function openSpots(ctx, { asOf = ctx.now(), days = LIST_DAYS, coachId } =
   }) };
 }
 
-// One family's offer: save it (or turn their standard offer into this trial offer, same link), then email and text.
-async function deliver(ctx, s, f, { actor, priceCents = null, subject, body, text }) {
+// One family's offer: save it (or turn their standard offer into this trial offer, same link), then email it.
+async function deliver(ctx, s, f, { actor, priceCents = null, subject, body }) {
   const guardian = ctx.db.get('SELECT name, email FROM guardians WHERE family_id = ? AND email IS NOT NULL AND email NOT IN (SELECT email FROM email_optouts) ORDER BY is_primary DESC, created_at LIMIT 1', f.family_id);
   let tok;
   if (f.offer) {
@@ -149,7 +148,8 @@ async function deliver(ctx, s, f, { actor, priceCents = null, subject, body, tex
   }
   const link = `${ctx.publicUrl ?? ''}/spot/${tok}`, names = f.athletes.map((a) => first(a.name)).join(' or ');
   if (guardian) await sendEmail(ctx, { to: guardian.email, subject, text: body({ parent: first(guardian.name), names, link }) });
-  textFamily(ctx, f.family_id, 'open_spot', text({ names, link }));
+  // Offers go by email only: an offer is promotional, and Apple's rule 4.5.4 allows promotional pushes only with their
+  // own opt-in, which we don't ask for.
   return true;
 }
 
@@ -162,8 +162,7 @@ export async function sendOffers(ctx, sessionId, { actor, asOf = ctx.now() } = {
   const who = candidates(ctx, s, asOf, pool).slice(0, Math.min(MAX_PER_ROUND, s.spots_left * PER_SPOT));
   const biz = getSetting(ctx, 'business_name');
   for (const f of who) await deliver(ctx, s, f, { actor, subject: `Open spot: ${s.name}, ${when(ctx, s.starts_at)}`,
-    body: ({ parent, names, link }) => `Hi ${parent},\n\n${s.name} at ${s.location_name} on ${when(ctx, s.starts_at)} has ${s.spots_left === 1 ? 'one open spot' : `${s.spots_left} open spots`}, and we thought of ${names}.\n\nFirst to grab it gets it. Book in one tap, no sign-in needed:\n${link}\n\nCan't make it? No need to reply.\n\n${biz}`,
-    text: ({ names, link }) => `Open spot for ${names}: ${s.name}, ${when(ctx, s.starts_at)}. First to book gets it: ${link}` });
+    body: ({ parent, names, link }) => `Hi ${parent},\n\n${s.name} at ${s.location_name} on ${when(ctx, s.starts_at)} has ${s.spots_left === 1 ? 'one open spot' : `${s.spots_left} open spots`}, and we thought of ${names}.\n\nFirst to grab it gets it. Book in one tap, no sign-in needed:\n${link}\n\nCan't make it? No need to reply.\n\n${biz}` });
   const sent = who.length;
   if (sent) emit(ctx, 'spots.offered', { session_id: s.id, session_name: s.name, starts_at: s.starts_at, families: sent, spots_left: s.spots_left });
   return { session_id: s.id, sent, families_left: candidates(ctx, s, asOf).length, offers: offerStats(ctx, s.id) };
@@ -205,8 +204,7 @@ export async function sendTrialOffer(ctx, sessionId, body = {}, { actor, asOf = 
   const biz = getSetting(ctx, 'business_name'), price$ = priceText(price);
   let sent = 0;
   for (const f of who) if (await deliver(ctx, s, f, { actor, priceCents: price, subject: `Try ${s.name} ${price === 0 ? 'free' : `for ${price$}`}: ${when(ctx, s.starts_at)}`,
-    body: ({ parent, names, link }) => `Hi ${parent},\n\n${fill(tpl, { names, price: price$ })}\n\n${s.spots_left === 1 ? 'There\'s one spot' : `There are ${s.spots_left} spots`}, and the first to book gets ${s.spots_left === 1 ? 'it' : 'them'}. The offer ends when the session starts. Book in one tap, no sign-in needed:\n${link}\n\nCan't make it? No need to reply.\n\n${biz}`,
-    text: ({ names, link }) => `${biz}: ${names} can try ${s.name}, ${when(ctx, s.starts_at)}, ${price === 0 ? 'free' : `for ${price$}`}. First to book gets it: ${link}` })) sent++;
+    body: ({ parent, names, link }) => `Hi ${parent},\n\n${fill(tpl, { names, price: price$ })}\n\n${s.spots_left === 1 ? 'There\'s one spot' : `There are ${s.spots_left} spots`}, and the first to book gets ${s.spots_left === 1 ? 'it' : 'them'}. The offer ends when the session starts. Book in one tap, no sign-in needed:\n${link}\n\nCan't make it? No need to reply.\n\n${biz}` })) sent++;
   emit(ctx, 'spots.offered', { session_id: s.id, session_name: s.name, starts_at: s.starts_at, families: sent, spots_left: s.spots_left, trial: true, price_cents: price, sent_by: actor ?? null });
   return { session_id: s.id, sent, price_cents: price, families_left: Math.max(0, trialAudience(ctx, s, asOf).length), offers: offerStats(ctx, s.id) };
 }

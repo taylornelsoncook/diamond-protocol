@@ -738,7 +738,7 @@ CREATE TABLE IF NOT EXISTS outbox (
   created_at TEXT NOT NULL,
   sensitive INTEGER NOT NULL DEFAULT 0   -- version 42: held a password or a private link; never sent to another address
 );
--- Text messages sent to parents (out) and their replies (in). Without Twilio settings they're only logged here.
+-- Text messages from when the app could text (removed December 2026). Kept as history; nothing writes here now.
 CREATE TABLE IF NOT EXISTS texts (
   id TEXT PRIMARY KEY,
   direction TEXT NOT NULL CHECK (direction IN ('out','in')),

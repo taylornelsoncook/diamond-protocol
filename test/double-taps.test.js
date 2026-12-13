@@ -88,16 +88,10 @@ test('two refund presses at once refund once', async () => {
   assert.equal(app.ctx.db.get(`SELECT COUNT(*) AS n FROM events WHERE type = 'sale.refunded' AND json_extract(data, '$.sale_id') = ?`, sale.id).n, 1);
 });
 
-test('the inquiry form only texts US numbers that haven\'t said STOP, and a repeat inquiry can\'t change the number', async () => {
+test('the inquiry form never texts, and a repeat inquiry can\'t change the number', async () => {
   const ask = (body) => req('POST', '/portal/api/public/inquiry', { parent_name: 'Pat', ...body });
-  const textsTo = (phone) => app.ctx.db.all(`SELECT * FROM texts WHERE direction = 'out' AND phone = ?`, phone).length;
-  await ask({ email: 'abroad@example.com', phone: '+44 7700 900123', texts_ok: true });
-  assert.equal(textsTo('+447700900123'), 0);
-  app.ctx.db.run(`INSERT INTO texts (id, direction, phone, kind, body, status, created_at) VALUES (?, 'in', '+15125550111', 'reply', 'Stop', 'received', ?)`, newId('txt'), app.ctx.now());
-  await ask({ email: 'stopped@example.com', phone: '(512) 555-0111', texts_ok: true });
-  assert.equal(textsTo('+15125550111'), 0);
   await ask({ email: 'real@example.com', phone: '(512) 555-0122', texts_ok: true });
-  assert.equal(textsTo('+15125550122'), 1);
+  assert.equal(app.ctx.db.get('SELECT COUNT(*) AS n FROM texts').n, 0);
   await ask({ email: 'real@example.com', phone: '(512) 555-0199', texts_ok: true, message: 'please call me' });
   const lead = app.ctx.db.get(`SELECT phone, message FROM leads WHERE email = 'real@example.com'`);
   assert.equal(lead.phone, '+15125550122');

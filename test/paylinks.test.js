@@ -100,7 +100,8 @@ test('unpaid sessions, packs and set amounts are paid by link and recorded as on
   assert.equal(item.amount_cents, 2500);
   const link = (await owner('POST', '/v1/pay-links', { kind: 'booking', booking_id: bid, send: true })).body;
   assert.equal(link.emailed, 1);
-  assert.equal(link.texted, 0, 'Maria hasn\'t turned texts on');
+  assert.equal(link.notified, 1, 'Ava\'s app gets a notification with it');
+  assert.match(app.ctx.db.get(`SELECT body FROM push_notices WHERE client_id = ? AND kind = 'pay_link' ORDER BY rowid DESC`, ava.id).body, /^A payment link is in your email\.$/);
   assert.match(mailTo('maria@example.com').at(-1).body, /pay \$25 for Speed for Ava, /);
   await pub('POST', `/pay-api/${tokenOf(link.url)}/simulate`);
   const b = app.ctx.db.get('SELECT coverage, sale_id FROM bookings WHERE id = ?', bid);
@@ -114,9 +115,8 @@ test('unpaid sessions, packs and set amounts are paid by link and recorded as on
   const pack = (await owner('POST', '/v1/products', { name: '5 privates', kind: 'pack', price_cents: 40000, sessions: 5, credit_type: 'private' })).body;
   const packLink = (await owner('POST', '/v1/pay-links', { kind: 'product', client_id: ava.id, product_id: pack.id })).body;
   assert.equal(packLink.amount_cents, 40000);
-  app.ctx.db.run(`UPDATE guardians SET sms_opt_in_at = ? WHERE email = 'maria@example.com'`, app.ctx.now());
-  assert.equal((await owner('POST', `/v1/pay-links/${packLink.id}/send`)).body.texted, 1);
-  assert.match(app.ctx.db.get(`SELECT body FROM texts WHERE kind = 'pay_link' ORDER BY rowid DESC`).body, /^Diamond Protocol: Pay \$400 for 5 privates for Ava: https:\/\/app\.example\.org\/pay\//);
+  assert.equal((await owner('POST', `/v1/pay-links/${packLink.id}/send`)).body.notified, 1);
+  assert.equal(app.ctx.db.get('SELECT COUNT(*) AS n FROM texts').n, 0, 'nothing goes by text');
   await pub('POST', `/pay-api/${tokenOf(packLink.url)}/simulate`);
   assert.equal((await owner('GET', `/v1/clients/${ava.id}`)).body.credits.private, 5);
 

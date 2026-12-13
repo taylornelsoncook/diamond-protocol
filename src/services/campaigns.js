@@ -1,9 +1,7 @@
 import { newId, token, v, notFound, conflict, badRequest, ageOn } from '../util.js';
 import { getSetting } from './families.js';
 import { sendEmail } from './mail.js';
-import { sendText, normalizePhone, numberStopped } from './sms.js';
-import { STAGES, STAGE_LABELS, US_MOBILE } from './leads.js';
-import { textWithStop, TEXT_MAX } from './contact.js';
+import { STAGES, STAGE_LABELS } from './leads.js';
 
 // Announcement emails to a group: camp registration opening, a closure, a new class. The owner picks who gets it
 // (everyone, members, lapsed members, families without a membership, or families who asked about training),
@@ -12,12 +10,11 @@ import { textWithStop, TEXT_MAX } from './contact.js';
 // Parents who asked to stop, and families with an open deletion request, are never included.
 
 const GROUPS = ['everyone', 'members', 'lapsed', 'no_membership', 'trial_ended', 'leads'];
-const CHANNELS = ['email', 'text'];
+const CHANNELS = ['email'];   // texts were removed (owner decision, December 13 2026); text campaigns sent before stay in the list
 const DAY = 86400000;
 const first = (name) => String(name ?? '').trim().split(/\s+/)[0];
 
-// Version 45 (CRM): a group message can be a text (to parents who turned texts on, and leads who said texts are OK and
-// haven't texted STOP), the leads group can pick its stages (new and contacted unless chosen), families whose free trial
+// Version 45 (CRM): the leads group can pick its stages (new and contacted unless chosen), families whose free trial
 // ended without joining are a group, and the preview says who is left out and why.
 function audienceInput(a = {}) {
   const group = v.oneOf(a.group ?? 'everyone', 'group', GROUPS);
@@ -48,9 +45,9 @@ function matched(ctx, a) {
     && !(a.sport && !String(sport ?? '').toLowerCase().includes(a.sport.toLowerCase()));
   if (a.group === 'leads') {
     const stages = a.stages ?? DEFAULT_LEAD_STAGES;
-    for (const l of ctx.db.all(`SELECT id, parent_name, email, phone, texts_ok, athlete_age, sport FROM leads WHERE status IN (${stages.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...stages)) {
+    for (const l of ctx.db.all(`SELECT id, parent_name, email, phone, athlete_age, sport FROM leads WHERE status IN (${stages.map(() => '?').join(',')}) ORDER BY created_at DESC`, ...stages)) {
       if (!fits(l.athlete_age, l.sport)) continue;
-      people.push({ lead_id: l.id, name: l.parent_name, email: l.email, phone: l.phone, texts_on: !!l.texts_ok, lead: true });
+      people.push({ lead_id: l.id, name: l.parent_name, email: l.email, phone: l.phone, lead: true });
     }
     return people;
   }
@@ -71,14 +68,13 @@ function matched(ctx, a) {
     if (a.group === 'trial_ended' && !(c.sub_status === 'canceled' && c.trial_ends_at && !c.paid && (c.canceled_at ?? '') >= halfYear)) continue;
     if (!fits(ageOn(c.birth_date, now), c.sport)) continue;
     const extra = { client_id: c.id, archived: !!c.archived_at, deleting: !!c.family_id && deleting.has(c.family_id) };
-    if (c.family_id) for (const g of ctx.db.all('SELECT name, email, phone, sms_opt_in_at, sms_opt_out_at FROM guardians WHERE family_id = ? ORDER BY is_primary DESC', c.family_id)) {
-      people.push({ ...extra, family_id: c.family_id, name: g.name, email: g.email, phone: g.phone, texts_on: !!g.sms_opt_in_at && !g.sms_opt_out_at });
-    } else people.push({ ...extra, name: c.name, email: c.email, phone: c.phone, texts_on: false, no_family: true });
+    if (c.family_id) for (const g of ctx.db.all('SELECT name, email, phone FROM guardians WHERE family_id = ? ORDER BY is_primary DESC', c.family_id)) {
+      people.push({ ...extra, family_id: c.family_id, name: g.name, email: g.email, phone: g.phone });
+    } else people.push({ ...extra, name: c.name, email: c.email, phone: c.phone, no_family: true });
   }
   return people;
 }
-// Who a group message would go to right now (one row per email address, or per phone number for a text) and who is left
-// out, with why.
+// Who a group email would go to right now (one row per email address) and who is left out, with why.
 export function audienceFor(ctx, audience, channel = 'email') {
   const a = audienceInput(audience);
   v.oneOf(channel, 'channel', CHANNELS);
@@ -88,24 +84,12 @@ export function audienceFor(ctx, audience, channel = 'email') {
   for (const p of matched(ctx, a)) {
     if (p.archived) { leave(p, 'Archived'); continue; }
     if (p.deleting) { leave(p, 'Asked for their data to be deleted'); continue; }
-    if (channel === 'email') {
-      const e = String(p.email ?? '').trim().toLowerCase();
-      if (!e) { leave(p, 'No email'); continue; }
-      if (optedOut.has(e)) { leave(p, 'Asked us to stop emailing'); continue; }
-      if (seen.has(e)) continue;
-      seen.add(e);
-      list.push({ ...p, email: e });
-    } else {
-      const phone = normalizePhone(p.phone);
-      if (!phone) { leave(p, 'No mobile number'); continue; }
-      if (p.no_family) { leave(p, 'No parent account (texts go to parents who turned them on)'); continue; }
-      if (!p.texts_on) { leave(p, p.lead ? 'Hasn\'t said texts are OK' : 'Hasn\'t turned texts on'); continue; }
-      if (p.lead && !US_MOBILE.test(phone)) { leave(p, 'Not a US mobile number'); continue; }
-      if (numberStopped(ctx, phone)) { leave(p, 'Texted STOP'); continue; }
-      if (seen.has(phone)) continue;
-      seen.add(phone);
-      list.push({ ...p, phone });
-    }
+    const e = String(p.email ?? '').trim().toLowerCase();
+    if (!e) { leave(p, 'No email'); continue; }
+    if (optedOut.has(e)) { leave(p, 'Asked us to stop emailing'); continue; }
+    if (seen.has(e)) continue;
+    seen.add(e);
+    list.push({ ...p, email: e });
   }
   // Someone left out as one person but reached as another (a parent of two athletes, say) isn't left out.
   const reached = new Set(list.map((p) => p.name));
@@ -132,13 +116,12 @@ export function getCampaign(ctx, id) {
   if (!c) throw notFound('Email');
   return shape(ctx, c);
 }
-// A text has no subject: the list shows its first words instead.
 function content(body) {
   const channel = v.oneOf(body.channel ?? 'email', 'channel', CHANNELS);
-  const text = v.str(body.body, 'body', { max: channel === 'text' ? TEXT_MAX : 20000 });
+  const text = v.str(body.body, 'body', { max: 20000 });
   return {
     channel,
-    subject: channel === 'text' ? (text.length > 60 ? `${text.slice(0, 57)}...` : text) : v.str(body.subject, 'subject', { max: 120 }),
+    subject: v.str(body.subject, 'subject', { max: 120 }),
     body: text,
     audience: JSON.stringify(audienceInput(body.audience))
   };
@@ -179,7 +162,6 @@ function render(ctx, c, r, tok) {
 
 export async function sendTest(ctx, id, user) {
   const c = getCampaign(ctx, id);
-  if (c.channel === 'text') throw badRequest('Test sends are for emails. Check a text in the preview before sending it.');
   const to = v.email(user?.email, 'your email');
   const m = render(ctx, c, { name: user.name }, null);
   await sendEmail(ctx, { to, subject: `[Test] ${m.subject}`, text: m.text });
@@ -191,7 +173,7 @@ export async function sendCampaign(ctx, id, body = {}) {
   const c = getCampaign(ctx, id);
   if (c.status !== 'draft') throw conflict('This email was already sent.');
   const list = recipients(ctx, c.audience, c.channel);
-  if (!list.length) throw conflict(c.channel === 'text' ? 'Nobody in this group can get texts. Change who it goes to, or send an email.' : 'Nobody matches this group. Change who it goes to.');
+  if (!list.length) throw conflict('Nobody matches this group. Change who it goes to.');
   if (Number(body.confirm_count) !== list.length) throw conflict(`This will go to ${list.length} ${list.length === 1 ? 'person' : 'people'}. Confirm that number to send.`);
   const claimed = ctx.db.run(`UPDATE campaigns SET status = 'sending' WHERE id = ? AND status = 'draft'`, id);
   if (!claimed.changes) throw conflict('This email is already being sent.');
@@ -199,14 +181,6 @@ export async function sendCampaign(ctx, id, body = {}) {
   try {
     for (const r of list) {
       const tok = token(12);
-      if (c.channel === 'text') {
-        const body = textWithStop(ctx, c.body.replace(/\{first_name\}/g, first(r.name) || 'there'));
-        ctx.db.run('INSERT INTO campaign_recipients (id, campaign_id, email, phone, name, family_id, client_id, lead_id, token, links, sent_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, NULL, ?)',
-          newId('cr'), id, r.phone, r.name ?? null, r.family_id ?? null, r.client_id ?? null, r.lead_id ?? null, tok, ctx.now());
-        await sendText(ctx, { to: r.phone, body, kind: 'group', familyId: r.family_id ?? null }).catch((e) => console.error('text', e.message));
-        sent++;
-        continue;
-      }
       const m = render(ctx, c, r, tok);
       ctx.db.run('INSERT INTO campaign_recipients (id, campaign_id, email, name, family_id, client_id, lead_id, token, links, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         newId('cr'), id, r.email, r.name ?? null, r.family_id ?? null, r.client_id ?? null, r.lead_id ?? null, tok, JSON.stringify(m.links), ctx.now());

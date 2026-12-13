@@ -163,7 +163,7 @@ Leads show as a list (search, stage, source, stale only, sort) or a pipeline boa
 
 **App notifications (texts were removed):** the day before each booked session (one per family, skipped for bookings made less than a day ahead), when an athlete moves off the waitlist, when you cancel a session and when a membership payment doesn't go through, the athlete gets a notification in the Athlete app (the bell) and on every phone that turned notifications on. A family whose athletes have no phone with notifications on gets the session reminder by email instead; the other events already send an email. Notifications are never required (Apple's rules): the app works the same with them off, shows a small reminder with a Turn on button, and staff see on the client page whether a phone gets them. Each kind can be turned off in Hours & settings. Payment notices say only that a payment didn't go through (no amounts on a lock screen), and open-spot offers go by email only (Apple allows promotional pushes only with their own opt-in). Texting lived in `services/sms.js` until the pull request "Remove text messages; notify through the app"; a gym licensing the platform that wants texts can find it in the history. The old `texts` table and the parents' text-consent columns are kept as unused data.
 
-**DP Coach iPhone app** (`ios/`): your pocket point of sale with Tap to Pay on iPhone. See `ios/README.md` to build it.
+**Diamond Protocol-Coach iPhone app** (`ios/`): your pocket point of sale with Tap to Pay on iPhone. See `ios/README.md` to build it.
 
 **Client app** (`/app?token=…`): each client gets a private link. It shows their next workout and progress through the program. Each exercise opens with its demo video, cues, last time's numbers and best weight; athletes log every set (weight and reps), with a rest timer between sets, rate how hard it was (1 to 10) and leave a note. Everything is kept on the phone as it's logged, so a workout done with no signal is sent when the connection returns, and never twice. The done screen shows sets, time, effort and new bests; the latest workout can be reopened for 2 hours. Coming up lists the next three workouts, and finished workouts open to show every set. Logging a workout on the weight-room screen and in the app counts once. Paused, canceled or archived athletes see a message instead of workouts.
 
@@ -223,7 +223,7 @@ src/
   services/jobs.js      job runner: run history, owner alerts, one-copy lease
 public/                 dashboard and client app (plain JavaScript, no build step)
 test/                   end-to-end tests (API, point of sale, Stripe against a stand-in Stripe server)
-ios/                    DP Coach iPhone app (SwiftUI + Stripe Terminal)
+ios/                    Diamond Protocol-Coach and Diamond Protocol-Athlete iPhone apps (SwiftUI + Stripe Terminal)
 ```
 
 Security in place: passwords hashed with scrypt; sessions in HttpOnly cookies; API keys and sessions stored only as hashes; cross-site request protection; strict content security policy and hardening headers (HSTS, frame, permissions and opener policies); parameterized SQL everywhere; input validation with clear messages; API keys can't manage other keys or webhooks; rate limits on every public endpoint; an optional "are you a person" check (Cloudflare Turnstile) on the public forms. `docs/security-audit-2026-11.md` walks the usual pre-launch checklist item by item.
@@ -253,7 +253,7 @@ Memberships are billed on the 1st of the month: a membership started mid-month i
 To change a client's card from the dashboard, open the client → Membership → **Change card**: Stripe's secure card page opens in a new tab, the card is typed there (never on this site) and shows on the client page as soon as Stripe hands back. **Copy link to send** gives the family the same page.
 
 With a Stripe key, everything runs through Stripe:
-- **In person:** Tap to Pay on iPhone (in the DP Coach app) and Stripe smart readers at the front desk (sent from the dashboard, no app needed).
+- **In person:** Tap to Pay on iPhone (in the Diamond Protocol-Coach app) and Stripe smart readers at the front desk (sent from the dashboard, no app needed).
 - **Saved cards:** from a tap (when the client agrees), or from a secure Stripe link you send them. Card details never touch this server.
 - **Memberships:** this app runs the monthly billing clock and charges the saved card through Stripe.
 - **Stripe webhooks** go to `https://your-domain/stripe/webhook`. Subscribe to `payment_intent.succeeded`, `payment_intent.payment_failed`, `payment_intent.canceled`, `payment_intent.amount_capturable_updated`, `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`, `charge.refunded`, `charge.dispute.created`, `payment_method.automatically_updated`.

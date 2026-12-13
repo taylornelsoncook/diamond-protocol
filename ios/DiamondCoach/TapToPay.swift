@@ -9,7 +9,7 @@ import StripeTerminal
 ///   3. The client taps their card or phone; Stripe authorizes it.
 ///   4. The app asks the server to sync, and the server confirms the result with Stripe before recording it.
 ///
-/// Written against Stripe Terminal iOS SDK 5.x. If Xcode flags a delegate method name after an SDK update,
+/// Written against Stripe Terminal iOS SDK 6.x (project.yml pins 6.0.0 and up; 5.x named these delegate methods tapToPayReader(...)). If Xcode flags a delegate method name after an SDK update,
 /// accept its suggested fix; the flow does not change.
 @MainActor
 final class TapToPay: NSObject, ObservableObject {
@@ -18,6 +18,9 @@ final class TapToPay: NSObject, ObservableObject {
     @Published var status: String = "Not connected"
     @Published var progress: Float?
     @Published var prompt: String?
+    /// Tap to Pay shows only once Apple grants the entitlement: set DPTapToPay to true in project.yml (beside the
+    /// entitlement line) after approval. Until then the app never offers it, so App Review never meets a button that can't work.
+    static let available: Bool = (Bundle.main.object(forInfoDictionaryKey: "DPTapToPay") as? Bool) ?? false
     /// Use Stripe's simulated reader: works in the iOS Simulator and with Stripe test keys, no card needed.
     @Published var simulated: Bool = UserDefaults.standard.bool(forKey: "simulatedReader") {
         didSet { UserDefaults.standard.set(simulated, forKey: "simulatedReader") }
@@ -58,7 +61,7 @@ final class TapToPay: NSObject, ObservableObject {
                 }
             }
         }
-        let connectionConfig = try TapToPayConnectionConfigurationBuilder(locationId: locationRef).delegate(self).build()
+        let connectionConfig = try TapToPayConnectionConfigurationBuilder(delegate: self, locationId: locationRef).build()
         _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<Reader, Error>) in
             Terminal.shared.connectReader(reader, connectionConfig: connectionConfig) { reader, error in
                 if let reader { cont.resume(returning: reader) } else { cont.resume(throwing: error ?? APIError(message: "Could not start Tap to Pay.", status: 0)) }
@@ -89,9 +92,10 @@ final class TapToPay: NSObject, ObservableObject {
                 if let intent { cont.resume(returning: intent) } else { cont.resume(throwing: error ?? APIError(message: "Could not load the payment.", status: 0)) }
             }
         }
-        let collectConfig = try CollectConfigurationBuilder().build()
+        let collectConfig = try CollectPaymentIntentConfigurationBuilder().build()
+        let confirmConfig = try ConfirmPaymentIntentConfigurationBuilder().build()
         _ = try await withCheckedThrowingContinuation { (cont: CheckedContinuation<PaymentIntent, Error>) in
-            Terminal.shared.processPaymentIntent(intent, collectConfig: collectConfig) { processed, error in
+            Terminal.shared.processPaymentIntent(intent, collectConfig: collectConfig, confirmConfig: confirmConfig) { processed, error in
                 if let processed { cont.resume(returning: processed) } else { cont.resume(throwing: error ?? APIError(message: "The payment didn't go through.", status: 0)) }
             }
         }
@@ -120,19 +124,19 @@ extension TapToPay: DiscoveryDelegate {
 // MARK: - Tap to Pay setup and connection events
 
 extension TapToPay: TapToPayReaderDelegate {
-    nonisolated func tapToPayReader(_ reader: Reader, didStartInstallingUpdate update: ReaderSoftwareUpdate, cancelable: Cancelable?) {
+    nonisolated func reader(_ reader: Reader, didStartInstallingUpdate update: ReaderSoftwareUpdate, cancelable: Cancelable?) {
         Task { @MainActor in self.status = "Setting up Tap to Pay on this iPhone…"; self.progress = 0 }
     }
-    nonisolated func tapToPayReader(_ reader: Reader, didReportReaderSoftwareUpdateProgress progress: Float) {
+    nonisolated func reader(_ reader: Reader, didReportReaderSoftwareUpdateProgress progress: Float) {
         Task { @MainActor in self.progress = progress }
     }
-    nonisolated func tapToPayReader(_ reader: Reader, didFinishInstallingUpdate update: ReaderSoftwareUpdate?, error: Error?) {
+    nonisolated func reader(_ reader: Reader, didFinishInstallingUpdate update: ReaderSoftwareUpdate?, error: Error?) {
         Task { @MainActor in self.progress = nil; self.status = error?.localizedDescription ?? "Ready" }
     }
-    nonisolated func tapToPayReader(_ reader: Reader, didRequestReaderDisplayMessage displayMessage: ReaderDisplayMessage) {
+    nonisolated func reader(_ reader: Reader, didRequestReaderDisplayMessage displayMessage: ReaderDisplayMessage) {
         Task { @MainActor in self.prompt = Terminal.stringFromReaderDisplayMessage(displayMessage) }
     }
-    nonisolated func tapToPayReader(_ reader: Reader, didRequestReaderInput inputOptions: ReaderInputOptions = []) {
+    nonisolated func reader(_ reader: Reader, didRequestReaderInput inputOptions: ReaderInputOptions = []) {
         Task { @MainActor in self.prompt = Terminal.stringFromReaderInputOptions(inputOptions) }
     }
     nonisolated func reader(_ reader: Reader, didDisconnect reason: DisconnectReason) {

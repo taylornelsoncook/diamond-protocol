@@ -6,7 +6,7 @@ struct ChargeView: View {
     @ObservedObject private var tap = TapToPay.shared
     @State private var clientId = ""
     @State private var cart: [String: Int] = [:]
-    @State private var method = "tap_to_pay"
+    @State private var method = TapToPay.available ? "tap_to_pay" : "cash"
     @State private var saveCard = true
     @State private var stage: Stage = .idle
     @State private var message: String?
@@ -74,7 +74,7 @@ struct ChargeView: View {
             }
             HStack { Text("Total").foregroundStyle(Theme.muted); Spacer(); Text(money(total)).font(Theme.display(40)).foregroundStyle(Theme.steel) }
             Picker("Payment", selection: $method) {
-                Text("Tap to Pay").tag("tap_to_pay")
+                if TapToPay.available { Text("Tap to Pay").tag("tap_to_pay") }
                 if client?.hasCard == true { Text("Card on file").tag("card_on_file") }
                 Text("Cash").tag("cash")
             }.pickerStyle(.segmented)

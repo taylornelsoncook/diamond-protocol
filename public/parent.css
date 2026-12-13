@@ -67,3 +67,6 @@ details.p-athlete > summary.p-athlete-sum{list-style:none}
 
 /* The athlete app inside the family account's Workout tab */
 .p-frame{width:100%;border:0;border-radius:12px;background:var(--ground, #000);display:block}
+/* Inside the iPhone app (native-bridge.js): the app draws its own tab bar under the page, so the page's is hidden. */
+html.dp-native .p-tabs{display:none}
+html.dp-native .p-wrap{padding-bottom:28px}

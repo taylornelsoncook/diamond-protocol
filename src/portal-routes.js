@@ -22,6 +22,7 @@ import * as gameweek from './services/gameweek.js';
 import * as vbt from './services/vbt.js';
 import * as timeline from './services/timeline.js';
 import * as feed from './services/feed.js';
+import * as moderation from './services/moderation.js';
 import * as progress from './services/progress.js';
 import * as formchecks from './services/formchecks.js';
 import * as leads from './services/leads.js';
@@ -33,6 +34,7 @@ import * as profiles from './services/profiles.js';
 import { rateLimit } from './services/security.js';
 import { familyLock, lockMessage } from './services/lockout.js';
 import * as dataimport from './services/dataimport.js';
+import * as native from './services/native.js';
 
 const list = (data) => ({ data });
 // One of the signed-in parent's athletes (archived athletes are hidden from the family). Everything below goes through this.
@@ -60,7 +62,7 @@ function athleteSummary(ctx, id, guardianId) {
 export const portalRoutes = [
   ['POST', '/portal/api/login', 'public', 'Email a 6-digit sign-in code to a parent or an athlete with their own email.', (ctx, r) => families.requestCode(ctx, r.body)],
   ['POST', '/portal/api/login/password', 'public', 'Sign in with email and password (set inside the portal; emailed codes always work too).', (ctx, r) => { rateLimit(`portal-pw:${r.ip}`, 60, 15 * 60000); return families.passwordLogin(ctx, r.body, { userAgent: r.userAgent }); }],
-  ['GET', '/portal/api/session', 'portal', 'Who is signed in: kind (parent, athlete or both), name, whether a password is set, and the athlete when it is one.', (ctx, r) => portal.session(ctx, r.who)],
+  ['GET', '/portal/api/session', 'portal', 'Who is signed in: kind (parent, athlete or both), name, whether a password is set, and the athlete when it is one.', (ctx, r) => ({ ...portal.session(ctx, r.who), app: native.appInfo(ctx, r) })],
   ['POST', '/portal/api/password', 'portal', 'Set or change the password for signing in: password (10+ characters). Emailed codes keep working.', (ctx, r) => families.setPassword(ctx, r.who, r.body)],
   ['DELETE', '/portal/api/password', 'portal', 'Remove the password; sign in with emailed codes only.', (ctx, r) => families.removePassword(ctx, r.who)],
   ['GET', '/portal/api/public/info', 'public', 'Business name, whether sign-up is open, and whether terms and privacy are published.', (ctx) => signup.signupInfo(ctx)],
@@ -69,16 +71,19 @@ export const portalRoutes = [
   ['GET', '/portal/api/public/certificates/:token', 'public', 'A course certificate for its shareable page: athlete name, course, lessons and date. Nothing else.', (ctx, r) => engage.publicCertificate(ctx, r.params.token)],
   ['GET', '/portal/api/public/spot/:token', 'public', 'An open-spot offer: the session, how many spots are left, and the family\'s athletes who fit. No sign-in.', (ctx, r) => spots.publicOffer(ctx, r.params.token)],
   ['POST', '/portal/api/public/spot/:token/book', 'public', 'Book from an open-spot offer: athlete_id, optional pay=card_on_file. First to book gets the spot.', (ctx, r) => spots.bookOffer(ctx, r.params.token, r.body)],
-  ['GET', '/portal/api/public/shop', 'public', 'The online store page: programs and courses for sale with prices and what\'s inside. No names.', (ctx) => shop.publicShop(ctx)],
-  ['GET', '/portal/api/public/shop/:id', 'public', 'One program\'s sales page (/shop/:id): the pitch, every week\'s workouts, demo video and cue counts, the coach (name, title, bio, photo), the price and the free trial. Only programs in the store; nothing about buyers.', (ctx, r) => shop.publicProgram(ctx, r.params.id)],
+  ['GET', '/portal/api/public/shop', 'public', 'The online store page: programs and courses for sale with prices and what\'s inside. No names.', (ctx, r) => native.shopFor(ctx, r, shop.publicShop(ctx))],   // inside the iPhone app: nothing digital is listed (Apple 3.1.1)
+  ['GET', '/portal/api/public/shop/:id', 'public', 'One program\'s sales page (/shop/:id): the pitch, every week\'s workouts, demo video and cue counts, the coach (name, title, bio, photo), the price and the free trial. Only programs in the store; nothing about buyers.', (ctx, r) => { if (r.native) native.refuseDigital(r, 'Programs'); return shop.publicProgram(ctx, r.params.id); }],
   ['GET', '/portal/api/public/schedule', 'public', 'The Book now page: classes, clinics and camp days in the next 2 weeks with open spots, and the next evaluation times. No names.', (ctx) => booknow.publicSchedule(ctx)],
   ['GET', '/portal/api/public/report', 'public', 'A progress report from a share link: send the link\'s secret in the X-Report-Link header. The family view without the date of birth. ?from= and ?to= limit the period; ?open=1 counts an open. Wrong, expired and turned-off links all get 410.', (ctx, r) => reports.openReportLink(ctx, r.reportLink, { count: r.query.open === '1', ...reports.reportPeriod(r.query) })],
   ['GET', '/portal/api/public/learn', 'public', 'Coach\'s education for the public page (/learn): published stand-alone lessons under Coach\'s education, newest first. No sign-in.', (ctx) => engage.publicLearn(ctx)],
   ['GET', '/portal/api/public/learn/:id', 'public', 'One published coach\'s education lesson: title, summary, text, video and minutes.', (ctx, r) => engage.publicLearnLesson(ctx, r.params.id)],
   ['GET', '/portal/api/public/legal', 'public', 'The current terms of service and privacy policy.', (ctx) => legal.legalDocs(ctx)],
   // The online sales page (/buy, buyonline.js): memberships and packs bought by someone without an account.
-  ['GET', '/portal/api/public/buy', 'public', 'The online sales page: active membership plans (with what starting today charges) and session packs, the card fee, and whether the page is open.', (ctx) => buyonline.catalog(ctx)],
-  ['POST', '/portal/api/buy', 'public', 'Start an order: item (plan:<id> or product:<id>), athlete {first_name, last_name}, self (the athlete is buying, 18+), buyer {name, email, phone}, accept_terms, accept_renewal (memberships), skip_trial. Emails a code; the answer is the same for an email that already has an account.', (ctx, r) => buyonline.startOrder(ctx, r.body, r.ip)],
+  ['GET', '/portal/api/public/buy', 'public', 'The online sales page: active membership plans (with what starting today charges) and session packs, the card fee, and whether the page is open.', (ctx, r) => { const c = buyonline.catalog(ctx); return r.native ? { ...c, plans: c.plans.filter((p) => !ctx.db.get('SELECT app_only FROM plans WHERE id = ?', p.id)?.app_only) } : c; }],
+  ['POST', '/portal/api/buy', 'public', 'Start an order: item (plan:<id> or product:<id>), athlete {first_name, last_name}, self (the athlete is buying, 18+), buyer {name, email, phone}, accept_terms, accept_renewal (memberships), skip_trial. Emails a code; the answer is the same for an email that already has an account.', (ctx, r) => {
+    if (r.native && /^plan:/.test(String(r.body.item ?? '')) && ctx.db.get('SELECT app_only FROM plans WHERE id = ?', String(r.body.item).slice(5))?.app_only) native.refuseDigital(r, 'This plan');
+    return buyonline.startOrder(ctx, r.body, r.ip);
+  }],
   ['POST', '/portal/api/buy/verify', 'public', 'Confirm the order with order_id and the emailed code. Answers Stripe\'s card page (url), or test: true in test mode.', (ctx, r) => buyonline.verifyOrder(ctx, r.body)],
   ['POST', '/portal/api/buy/:id/card', 'public', 'Another card page for an order whose card was declined or not saved.', (ctx, r) => buyonline.newCardPage(ctx, r.params.id)],
   ['POST', '/portal/api/buy/:id/complete', 'public', 'Back from Stripe\'s card page with session_id: makes the account, charges the card and signs the buyer in. status paid (redirect) or declined (error).', (ctx, r) => buyonline.completeOrder(ctx, r.params.id, { sessionId: r.body.session_id, ip: r.ip, userAgent: r.userAgent })],
@@ -87,6 +92,11 @@ export const portalRoutes = [
   ['POST', '/portal/api/signup/verify', 'public', 'Finish sign-up with signup_id and the emailed code. Creates the family and signs the parent in.', (ctx, r) => signup.finishSignup(ctx, r.body, r.ip, { userAgent: r.userAgent })],
   ['POST', '/portal/api/agreements', 'guardian', 'Accept the current terms of service and privacy policy: accept=true.', (ctx, r) => { if (r.body.accept !== true) throw badRequest('Tick the box to accept.'); return legal.recordConsent(ctx, r.guardian, { ip: r.ip }); }],
   ['GET', '/portal/api/export', 'guardian', 'Download everything we hold about your family, as a file.', (ctx, r) => ({ __file: { filename: `family-data-${new Date().toISOString().slice(0, 10)}.json`, type: 'application/json', body: Buffer.from(JSON.stringify(legal.exportFamily(ctx, r.guardian.family_id), null, 2)) } })],
+  ['POST', '/portal/api/account/delete', 'portal', 'Ask for your account and data to be deleted (the iPhone app\'s Delete account; Apple requires it): a parent asks for the family, an athlete with their own sign-in for themselves. The owner reviews it under Settings → Data requests and you are emailed when it\'s done. Optional note.', (ctx, r) => (r.guardian ? legal.requestDeletion(ctx, r.guardian, r.body) : legal.requestAthleteDeletion(ctx, r.who.client, r.body)), 201],
+  // The iPhone app (native.js): the phone registers for Apple push after sign-in and comes off at sign-out.
+  ['GET', '/portal/api/public/app', 'public', 'What the iPhone app needs before anyone signs in: the business name, the terms, privacy and support addresses, and what it does with digital sales (hidden, or link = a button to buy on the website).', (ctx, r) => ({ business_name: families.getSetting(ctx, 'business_name'), digital_sales: native.digitalMode(ctx), terms_url: '/terms', privacy_url: '/privacy', support_url: '/start', ...native.appInfo(ctx, r) })],
+  ['POST', '/portal/api/native/devices', 'portal', 'The iPhone app registers this phone for notifications: token (Apple\'s device token, hex), environment (sandbox or production), device_name. Answers a secret the phone keeps to fetch each notification\'s words.', (ctx, r) => native.registerDevice(ctx, r.who, r.body, { userAgent: r.userAgent }), 201],
+  ['DELETE', '/portal/api/native/devices', 'portal', 'Stop notifications on this phone (the app does this at sign-out): token.', (ctx, r) => native.removeDevice(ctx, r.who, r.body)],
   ['POST', '/portal/api/deletion-request', 'guardian', 'Ask for your family\'s account and data to be deleted. Optional note.', (ctx, r) => legal.requestDeletion(ctx, r.guardian, r.body), 201],
   ['POST', '/portal/api/verify', 'public', 'Exchange the code for a session.', (ctx, r) => families.verifyCode(ctx, r.body, { userAgent: r.userAgent })],
   ['GET', '/portal/api/check-in', 'guardian', 'From the door QR code (?code=): your athletes booked at that location with check-in open now.', (ctx, r) => checkin.familyCheckIns(ctx, r.guardian.family_id, r.query.code)],
@@ -211,6 +221,10 @@ export const portalRoutes = [
   ['GET', '/portal/api/feed', 'guardian', 'The team feed for your family: posts to everyone, your athletes\' teams and their programs, pinned first; with the bumps and comments. ?before=, ?limit=.', (ctx, r) => feed.listForFamily(ctx, r.guardian, r.query)],
   ['POST', '/portal/api/feed/:id/react', 'guardian', 'Fist bump a post (toggles; on: true|false to set).', (ctx, r) => feed.react(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id, name: r.guardian.name }, r.body.on)],
   ['POST', '/portal/api/feed/:id/comments', 'guardian', 'Comment on a post: body (up to 1,000 characters).', (ctx, r) => feed.comment(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id, name: r.guardian.name }, r.body), 201],
+  ['POST', '/portal/api/reports', 'guardian', 'Report a comment on the team feed or a message on a group board: kind (feed_comment | group_message), id, reason (optional). It is hidden at once and the owners are told.', (ctx, r) => moderation.report(ctx, r.body, { guardian: r.guardian })],
+  ['POST', '/portal/api/blocks', 'guardian', 'Block the person who wrote a comment or board message: kind, id.', (ctx, r) => moderation.block(ctx, r.body, { guardian: r.guardian }), 201],
+  ['GET', '/portal/api/blocks', 'guardian', 'The people you blocked.', (ctx, r) => moderation.listBlocks(ctx, { guardian: r.guardian })],
+  ['DELETE', '/portal/api/blocks/:id', 'guardian', 'Unblock someone.', (ctx, r) => moderation.unblock(ctx, r.params.id, { guardian: r.guardian })],
   ['DELETE', '/portal/api/feed/comments/:id', 'guardian', 'Take back your own comment.', (ctx, r) => feed.removeComment(ctx, r.params.id, { guardian_id: r.guardian.id, family_id: r.guardian.family_id })],
   ['GET', '/portal/api/athletes/:id/timeline', 'guardian', 'Your athlete\'s timeline: everything they did, newest first (workouts, results once the testing day is shared, maxes, sprint reps, form checks, check-ins, sessions, badges, reading, steps up, purchases). ?kind=, ?before=, ?limit=.', (ctx, r) => timeline.timelineFor(ctx, athleteOf(ctx, r, r.params.id).id, { kind: r.query.kind || null, before: r.query.before || null, limit: r.query.limit, view: 'family' })],
   ['GET', '/portal/api/athletes/:id/maxes', 'guardian', 'Your athlete\'s maxes for the lifts their program loads from: on file, estimated from their sets, history and trend, and strength by exercise.', (ctx, r) => maxes.maxesFor(ctx, athleteOf(ctx, r, r.params.id).id, { parentView: true })],
@@ -256,13 +270,14 @@ export const portalRoutes = [
     const withFee = (p, place) => { const fee = cardFee(ctx, p.price_cents, place, { funding }).cents; return { ...p, fee_cents: fee, total_cents: p.price_cents + fee }; };
     const prepaid = balanceOf(ctx, ctx.db.get('SELECT id FROM clients WHERE family_id = ? ORDER BY created_at LIMIT 1', r.guardian.family_id)?.id ?? '') || 0;   // the family's prepaid balance (version 95)
     return {
+      app: native.appInfo(ctx, r),   // the iPhone app leaves out app-only plans (digital goods under Apple's rules)
       fee_label: feeSettings(ctx).label, prepaid_cents: prepaid,
       products: products.map((p) => {
         if (p.kind !== 'pack' || !p.sessions) return withFee(p, 'store');
         const each = Math.round(p.price_cents / p.sessions), one = single(p.credit_type);
         return withFee({ ...p, per_session_cents: each, saves_cents: one && one * p.sessions > p.price_cents ? one * p.sessions - p.price_cents : null }, 'store');
       }),
-      plans: billing.listPlans(ctx).map(({ subscribers, ...p }) => withFee(p, 'memberships'))
+      plans: native.plansFor(r, billing.listPlans(ctx)).map(({ subscribers, ...p }) => withFee(p, 'memberships'))
     };
   }],
   ['POST', '/portal/api/purchase', 'guardian', 'Buy a pack with the family card: product_id, athlete_id.', async (ctx, r) => {
@@ -276,8 +291,9 @@ export const portalRoutes = [
     if (sale.status !== 'succeeded') throw new HttpError(402, 'payment_failed', `The card was declined: ${sale.failure_reason}. Nothing was charged.`);
     return { sale, athlete: athleteSummary(ctx, c.id, r.guardian.id) };
   }],
-  ['GET', '/portal/api/shop', 'guardian', 'Programs and courses for sale, and what your athletes already have.', (ctx, r) => shop.familyShop(ctx, r.guardian.family_id)],
+  ['GET', '/portal/api/shop', 'guardian', 'Programs and courses for sale, and what your athletes already have.', (ctx, r) => ({ ...native.shopFor(ctx, r, shop.familyShop(ctx, r.guardian.family_id)), app: native.appInfo(ctx, r) })],
   ['POST', '/portal/api/shop/buy', 'guardian', 'Buy a program or course for an athlete with the family card: kind (program or course), item_id, athlete_id. A program replaces their current one. A program with a free trial starts the trial instead (status trial, charged when it ends; trial: false pays now).', async (ctx, r) => {
+    native.refuseDigital(r, 'Programs and courses');
     legal.requireAgreements(ctx, r.guardian);
     const c = athleteOf(ctx, r, r.body.athlete_id);
     return { ...(await shop.buyForAthlete(ctx, r.guardian, c, r.body)), athlete: athleteSummary(ctx, c.id, r.guardian.id) };
@@ -287,6 +303,7 @@ export const portalRoutes = [
     requireWaiver(ctx, r);
     const c = athleteOf(ctx, r, r.body.athlete_id);
     if (!familyPayer(ctx, r)?.card_payment_method) throw conflict('Add a card to your family account first.');
+    if (r.native && billing.getPlan(ctx, v.str(r.body.plan_id, 'plan_id')).app_only) native.refuseDigital(r, 'This plan');
     await billing.subscribe(ctx, c.id, v.str(r.body.plan_id, 'plan_id'));
     return athleteSummary(ctx, c.id, r.guardian.id);
   }],

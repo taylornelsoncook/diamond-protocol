@@ -2,6 +2,7 @@ import { createApp } from './server.js';
 import { createStripeProvider } from './payments/stripe-provider.js';
 import { createTestProvider } from './payments/test-provider.js';
 import { createUser } from './services/access.js';
+import { ensureReviewer } from './services/reviewer.js';
 
 // Accept the setting names used by the first deployment, so existing hosts keep working.
 const env = process.env;
@@ -38,6 +39,14 @@ if (!ctx.db.get('SELECT COUNT(*) AS n FROM users').n && process.env.ADMIN_EMAIL 
   ctx.db.run('UPDATE users SET must_change_password = 1 WHERE id = ?', u.id);
   console.log(`Created the owner account ${u.email}. Sign in and choose a new password, then remove ADMIN_PASSWORD from the settings.`);
 }
+
+// Apple's App Review accounts (APP_REVIEW_PASSWORD in the host's settings; removing it turns them off).
+try {
+  const rv = await ensureReviewer(ctx);
+  if (rv.problem) console.log(rv.problem);
+  else if (rv.parent) console.log(`App Review accounts ready: ${rv.parent} (family) and ${rv.coach} (coach)${rv.program ? `, program ${rv.program}` : ', no program yet'}.`);
+  else if (rv.off) console.log('App Review accounts turned off (APP_REVIEW_PASSWORD removed).');
+} catch (e) { console.error('App Review accounts:', e.message); }
 
 server.listen(port, () => {
   const users = ctx.db.get('SELECT COUNT(*) AS n FROM users').n;

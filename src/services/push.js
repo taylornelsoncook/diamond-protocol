@@ -13,6 +13,7 @@ import { createPublicKey, createPrivateKey, generateKeyPairSync, sign, createHas
 import { newId, v, badRequest, notFound } from '../util.js';
 import { getSetting } from './families.js';
 import { rateLimit } from './security.js';
+import { notifyDevices } from './native.js';
 
 const TTL = 24 * 60 * 60, JWT_HOURS = 12, KEEP_DAYS = 7, LIST_DAYS = 30, MAX_PER_CLIENT = 8;
 export const REMINDER_MIN = 5, REMINDER_MAX = 20;
@@ -96,10 +97,11 @@ export function notify(ctx, clientId, { title, body, url = '/app', kind = 'messa
   const subs = ctx.db.all('SELECT * FROM push_subscriptions WHERE client_id = ?', clientId);
   const id = newId('pn'), now = ctx.now();
   ctx.db.run('INSERT INTO push_notices (id, client_id, kind, title, body, url, created_at, shown_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id, clientId, kind, String(title).slice(0, 120), String(body ?? '').slice(0, 300), url, now, subs.length ? null : now);
-  if (!subs.length) return { notice: id, sent: 0 };
+  const phones = notifyDevices(ctx, clientId, { id, kind });   // the iPhone app (Apple push, native.js); the words are fetched by the phone
+  if (!subs.length) return { notice: id, sent: 0, iphones: phones };
   const p = Promise.allSettled(subs.map((s) => wake(ctx, s)));
   if (ctx.pushPending) ctx.pushPending.push(p);   // tests await the sends
-  return { notice: id, sent: subs.length };
+  return { notice: id, sent: subs.length, iphones: phones };
 }
 async function wake(ctx, s) {
   const doFetch = ctx.pushFetch ?? fetch;
@@ -146,7 +148,7 @@ export function markSeen(ctx, clientId, id) {
 
 // A test tap from the app's own button.
 export function sendTest(ctx, client) {
-  if (!ctx.db.get('SELECT id FROM push_subscriptions WHERE client_id = ?', client.id)) throw badRequest('Turn notifications on first.');
+  if (!ctx.db.get('SELECT id FROM push_subscriptions WHERE client_id = ?', client.id) && !ctx.db.get('SELECT id FROM native_devices WHERE client_id = ? OR guardian_id IN (SELECT g.id FROM guardians g JOIN clients c ON c.family_id = g.family_id WHERE c.id = ?)', client.id, client.id)) throw badRequest('Turn notifications on first.');
   return notify(ctx, client.id, { title: `${getSetting(ctx, 'business_name')}: notifications are on`, body: 'You\'ll hear from your coach here.', url: '/app', kind: 'test' });
 }
 

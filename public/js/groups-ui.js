@@ -1,3 +1,4 @@
+import { moderateButton } from './moderate-ui.js';
 import { h, fill, btn, busy, toast, field, input, select, panel, ago } from './ui.js';
 import { fmtResult } from './charts.js';
 
@@ -167,7 +168,8 @@ function groupCard(g, api, redraw) {
   const row = (m) => h('div', { class: 'fd-comment' },
     h('div', { class: 'grow', style: 'min-width:0' }, h('span', { class: `strong small${m.author_kind === 'staff' ? ' good-text' : ''}` }, m.author_name, m.author_kind === 'staff' ? ' (coach)' : ''), h('span', { class: 'small muted' }, ` · ${when(m.created_at)}`),
       h('div', { class: 'small', style: 'white-space:pre-line' }, m.body)),
-    m.mine ? btn('Take back', (e) => busy(e.currentTarget, async () => { await api('DELETE', `/app/api/group-messages/${m.id}`); messages.splice(messages.indexOf(m), 1); drawList(); }), 'ghost', { style: 'min-height:32px;padding:0 8px' }) : null);
+    m.mine ? btn('Take back', (e) => busy(e.currentTarget, async () => { await api('DELETE', `/app/api/group-messages/${m.id}`); messages.splice(messages.indexOf(m), 1); drawList(); }), 'ghost', { style: 'min-height:32px;padding:0 8px' })
+      : m.author_kind !== 'staff' ? moderateButton((p, b) => api('POST', `/app/api${p}`, b), 'group_message', m, () => { messages.splice(messages.indexOf(m), 1); drawList(); }) : null);
   const more = btn('Older messages', (e) => busy(e.currentTarget, async () => { const r = await api('GET', `/app/api/groups/${g.id}/messages?before=${encodeURIComponent(next)}`); messages.push(...r.data); next = r.next; drawList(); }), 'ghost');
   const drawList = () => fill(list, messages.length ? messages.map(row) : h('p', { class: 'small muted', style: 'margin:0' }, 'Nothing here yet. Ask your coach something: everyone in the group sees it and the answer.'), next ? h('div', { class: 'row', style: 'justify-content:center' }, more) : null);
   drawList();

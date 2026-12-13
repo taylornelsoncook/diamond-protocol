@@ -60,7 +60,7 @@ export function quote(ctx, planId, asOf = ctx.now(), { skipTrial = false, client
 export const HAND_METHODS = { cash: 'Cash', check: 'Check', other: 'Other' };
 
 // ---- Plans ----
-const publicPlan = (p) => p && ({ ...p, active: !!p.active });
+const publicPlan = (p) => p && ({ ...p, active: !!p.active, app_only: !!p.app_only });
 
 export function listPlans(ctx, { includeInactive = false } = {}) {
   const rows = includeInactive
@@ -90,10 +90,11 @@ export function createPlan(ctx, body) {
     price_cents: v.int(body.price_cents, 'price_cents', { min: 0, max: 10000000 }),
     trial_days: v.int(body.trial_days ?? 0, 'trial_days', { min: 0, max: 90 }),   // no trial unless the owner turns one on
     sessions_per_month: sessionsPerMonth(body.sessions_per_month),
+    app_only: body.app_only ? 1 : 0,   // version 103: training in the app only (a digital good, hidden in the iPhone app)
     created_at: ctx.now()
   };
-  ctx.db.run('INSERT INTO plans (id, name, price_cents, interval, trial_days, active, created_at, sessions_per_month) VALUES (?, ?, ?, ?, ?, 1, ?, ?)',
-    plan.id, plan.name, plan.price_cents, 'month', plan.trial_days, plan.created_at, plan.sessions_per_month);
+  ctx.db.run('INSERT INTO plans (id, name, price_cents, interval, trial_days, active, created_at, sessions_per_month, app_only) VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)',
+    plan.id, plan.name, plan.price_cents, 'month', plan.trial_days, plan.created_at, plan.sessions_per_month, plan.app_only);
   return getPlan(ctx, plan.id);
 }
 // Price changes apply to future invoices only.
@@ -104,12 +105,13 @@ export function updatePlan(ctx, id, body) {
   if (liveAfter && liveNamed(ctx, name, id)) {
     throw conflict(name !== p.name ? `A plan called ${name} is already offered. Choose another name.` : `Another plan on offer is already called ${p.name}. Rename one of them first.`);
   }
-  ctx.db.run('UPDATE plans SET name = ?, price_cents = ?, trial_days = ?, active = ?, sessions_per_month = ? WHERE id = ?',
+  ctx.db.run('UPDATE plans SET name = ?, price_cents = ?, trial_days = ?, active = ?, sessions_per_month = ?, app_only = ? WHERE id = ?',
     name,
     body.price_cents !== undefined ? v.int(body.price_cents, 'price_cents', { min: 0, max: 10000000 }) : p.price_cents,
     body.trial_days !== undefined ? v.int(body.trial_days, 'trial_days', { min: 0, max: 90 }) : p.trial_days,
     body.active !== undefined ? !!body.active : p.active,
     body.sessions_per_month !== undefined ? sessionsPerMonth(body.sessions_per_month) : p.sessions_per_month,
+    body.app_only !== undefined ? (body.app_only ? 1 : 0) : (p.app_only ? 1 : 0),
     id);
   return getPlan(ctx, id);
 }

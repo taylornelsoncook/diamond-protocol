@@ -206,6 +206,9 @@ final class API: NSObject {
         return d
     }()
 
+    /// The server's error shape, `{ "error": { "message": "..." } }` (a type can't be nested in a generic function).
+    private struct APIErrorBody: Decodable { let error: Inner; struct Inner: Decodable { let message: String } }
+
     func request<T: Decodable>(_ method: String, _ path: String, body: [String: Any]? = nil, query: [String: String] = [:]) async throws -> T {
         var comps = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty { comps.queryItems = query.map { URLQueryItem(name: $0.key, value: $0.value) } }
@@ -220,8 +223,7 @@ final class API: NSObject {
         let (data, response) = try await URLSession.shared.data(for: req)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
-            struct Wrapper: Decodable { let error: Inner; struct Inner: Decodable { let message: String } }
-            let message = (try? decoder.decode(Wrapper.self, from: data))?.error.message ?? "Something went wrong (\(status)). Try again."
+            let message = (try? decoder.decode(APIErrorBody.self, from: data))?.error.message ?? "Something went wrong (\(status)). Try again."
             if status == 401 && path != "auth/token" { NotificationCenter.default.post(name: .signedOut, object: nil) }
             if status == 403 && message.hasPrefix("Choose a new password") { NotificationCenter.default.post(name: .passwordChangeRequired, object: nil) }
             throw APIError(message: message, status: status)

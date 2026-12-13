@@ -70,6 +70,7 @@ struct MainTabs: View {
             ChargeView().tabItem { Label("Charge", systemImage: "wave.3.right.circle") }
             TestingView().tabItem { Label("Testing", systemImage: "stopwatch") }
             ClientsView().tabItem { Label("Clients", systemImage: "person.2") }
+            DashboardView().tabItem { Label("Dashboard", systemImage: "square.grid.2x2") }
             SettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
         }
     }

@@ -1,4 +1,5 @@
 import { h, fill, toast, btn } from './ui.js';
+import { moderateButton } from './moderate-ui.js';
 
 // The team feed (the builder redesign, step 6): one block for the dashboard (Today, with Post for owners and coaches
 // and hide/unhide on comments), the athlete app (the Workout tab's Team feed card) and the parent portal (Home).
@@ -24,7 +25,8 @@ export function feedBlock(api, { staff = false, canPost = false, onPost = null, 
   const commentRow = (p, c) => h('div', { class: `fd-comment${c.hidden ? ' fd-comment--hidden' : ''}` },
     h('div', { class: 'grow', style: 'min-width:0' }, h('span', { class: 'strong small' }, c.author_name), h('span', { class: 'small muted' }, ` · ${when(c.created_at)}${c.hidden ? ` · hidden by ${c.hidden_by}` : ''}`), h('div', { class: 'small', style: 'white-space:pre-line' }, c.body)),
     staff ? btn(c.hidden ? 'Show' : 'Hide', (e) => act(e, async () => { if (c.hidden) await api.post(`/comments/${c.id}/unhide`, {}); else await api.del(`/comments/${c.id}`); await load(); }), 'ghost', { style: 'min-height:32px;padding:0 8px' })
-      : c.mine ? btn('Take back', (e) => act(e, async () => { await api.del(`/comments/${c.id}`); await load(); }), 'ghost', { style: 'min-height:32px;padding:0 8px' }) : null);
+      : c.mine ? btn('Take back', (e) => act(e, async () => { await api.del(`/comments/${c.id}`); await load(); }), 'ghost', { style: 'min-height:32px;padding:0 8px' })
+      : api.moderate && c.by_kind !== 'staff' ? moderateButton(api.moderate, 'feed_comment', c, load) : null);
   const act = async (e, fn) => { const b = e.currentTarget; b.disabled = true; try { await fn(); } catch (x) { toast(x.message, 'warn'); } finally { b.disabled = false; } };
   const post = (p) => {
     const bump = h('button', { type: 'button', class: `fd-bump${p.bumped ? ' is-on' : ''}`, 'aria-pressed': String(p.bumped), 'aria-label': `Fist bump (${p.bumps})`, onClick: (e) => act(e, async () => {

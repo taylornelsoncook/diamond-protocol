@@ -19,6 +19,7 @@ import * as startup from './services/startup.js';
 import * as cues from './services/cues.js';
 import * as adapt from './services/adapt.js';
 import * as push from './services/push.js';
+import * as native from './services/native.js';
 import * as weekly from './services/weekly.js';
 import * as routines from './services/routines.js';
 import * as complexes from './services/complexes.js';
@@ -35,6 +36,7 @@ import * as reptable from './services/reptable.js';
 import * as maxreport from './services/maxreport.js';
 import * as timeline from './services/timeline.js';
 import * as feed from './services/feed.js';
+import * as moderation from './services/moderation.js';
 import * as progress from './services/progress.js';
 import * as programexport from './services/programexport.js';
 import * as events from './services/events.js';
@@ -946,6 +948,8 @@ export const routes = [
   ['PATCH', '/app/api/push/reminder', 'client', 'Client app', 'When the day\'s workout reminder reaches this athlete: hour (5 to 20, business time; 0 = no reminder; null = the business\'s usual hour).', (ctx, r) => push.setReminder(ctx, r.client, r.body)],
   ['GET', '/app/api/notices', 'client', 'Client app', 'The notifications list (the bell): the last 30 days of notices, newest first, and how many haven\'t been tapped yet (unseen).', (ctx, r) => push.inbox(ctx, r.client.id)],
   ['POST', '/app/api/notices/:id/seen', 'client', 'Client app', 'A tap on one notice clears it from the badge; answers its url and the unseen count left.', (ctx, r) => push.markSeen(ctx, r.client.id, r.params.id)],
+  ['POST', '/push/native/notice', 'public', 'Client app', 'The iPhone app\'s notification extension asks for one notice\'s words after an Apple push: token and secret (the phone\'s own, from registering) and id (the notice id in the push). A parent\'s phone sees the athlete\'s first name first.', (ctx, r) => native.noticeFor(ctx, r.body, { ip: r.ip })],
+  ['GET', '/v1/native/status', 'session', 'Settings', 'The iPhone app: whether Apple push is set up (ready, problem with what to fix, or simulated until APNS_KEY is set), the bundle id, how many phones are registered and what digital sales do in the app (iphone_digital_sales).', (ctx) => native.status(ctx)],
   ['POST', '/push/pending', 'public', 'Client app', 'The phone\'s service worker asks what to show after a push: endpoint (its own subscription). Answers the notices not yet shown and marks them shown.', (ctx, r) => push.pending(ctx, r.body, { ip: r.ip })],
   ['PATCH', '/app/api/log-settings', 'client', 'Client app', 'Your workout settings: what you record on each set beyond weight and reps. effort (true or false: how hard the set was, 1 to 10) and notes (true or false: a note on a set); a field left out keeps its setting. The home screen answers them as log_settings.', (ctx, r) => programs.setLogSettings(ctx, r.client, r.body)],
   ['GET', '/app/api/exercises/:id/history', 'client', 'Client app', 'One exercise over time: your latest sessions with it, set by set (weight, reps, and effort or a note where you recorded one), each session\'s heaviest set, best estimated one-rep max and pounds moved, and your bests ever.', (ctx, r) => programs.exerciseHistory(ctx, r.client, r.params.id)],
@@ -984,6 +988,10 @@ export const routes = [
   ['GET', '/app/api/feed', 'client', 'Client app', 'The team feed: posts to everyone, your teams and your program, pinned first; with the bumps and comments. ?before=, ?limit=.', (ctx, r) => feed.listForClient(ctx, r.client, r.query)],
   ['POST', '/app/api/feed/:id/react', 'client', 'Client app', 'Fist bump a post (toggles; on: true|false to set).', (ctx, r) => feed.react(ctx, r.params.id, { client_id: r.client.id, name: r.client.name }, r.body.on)],
   ['POST', '/app/api/feed/:id/comments', 'client', 'Client app', 'Comment on a post: body (up to 1,000 characters).', (ctx, r) => feed.comment(ctx, r.params.id, { client_id: r.client.id, name: r.client.name.split(' ')[0] }, r.body), 201],
+  ['POST', '/app/api/reports', 'client', 'Client app', 'Report a comment on the team feed or a message on a group board: kind (feed_comment | group_message), id, reason (optional, up to 300 characters). It is hidden at once and the owners are told.', (ctx, r) => moderation.report(ctx, r.body, { client: r.client })],
+  ['POST', '/app/api/blocks', 'client', 'Client app', 'Block the person who wrote a comment or board message: kind, id. Nothing they write shows to you after that.', (ctx, r) => moderation.block(ctx, r.body, { client: r.client }), 201],
+  ['GET', '/app/api/blocks', 'client', 'Client app', 'The people you blocked (first names only).', (ctx, r) => moderation.listBlocks(ctx, { client: r.client })],
+  ['DELETE', '/app/api/blocks/:id', 'client', 'Client app', 'Unblock someone.', (ctx, r) => moderation.unblock(ctx, r.params.id, { client: r.client })],
   ['DELETE', '/app/api/feed/comments/:id', 'client', 'Client app', 'Take back your own comment.', (ctx, r) => feed.removeComment(ctx, r.params.id, { client_id: r.client.id })],
   ['GET', '/app/api/timeline', 'client', 'Client app', 'Your timeline: everything you did, newest first (workouts, results once shared, maxes, sprint reps, form checks, check-ins, sessions, badges, reading, steps up, purchases). ?kind=, ?before=, ?limit=.', (ctx, r) => timeline.timelineFor(ctx, r.client.id, { kind: r.query.kind || null, before: r.query.before || null, limit: r.query.limit, view: 'athlete' })],
   // Your sign-in (owner's ask: change the password from the app's Profile tab too). The password belongs to the athlete's

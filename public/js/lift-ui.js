@@ -300,7 +300,7 @@ export async function liftLibraryView(main, { api, header, role }) {
     await api('PATCH', '/v1/lifts/references', { references: refs }); toast('Saved. Every saved analysis is graded against these now.');
   });
   fill(main, header('Lift library', 'Every Olympic lift and gym movement the video analysis knows: how to film it, the phases, what to look for, and each check with its source.',
-    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lifts' }, 'Analyse a lift'), h('a', { class: 'dp-btn dp-btn--ghost', href: '#/sprint' }, 'Sprint'))),
+    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lifts' }, 'Analyse a lift'), h('a', { class: 'dp-btn dp-btn--ghost', href: '#/sprint' }, 'Mobile Coach'))),
     h('div', { class: 'test-banner' }, h('strong', null, 'How accurate it is. '), lib.accuracy, ' Checks within that error of a line are never called a fault. "Published" numbers come from a study; "coaching" numbers are the coaching standard or our starting estimate: change them to your own.'),
     owner ? h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Add these lifts to the exercise library', (e) => busy(e.currentTarget, async () => { const r = await api('POST', '/v1/lifts/add-to-library'); toast(r.count ? `Added ${r.count} to the exercise library.` : 'They\'re all in the exercise library already.'); liftLibraryView(main, { api, header, role }); }), 'secondary')) : null,
     lib.groups.map((g) => h('div', { class: 'stack-tight' }, h('h2', { class: 'eg-h' }, g), lib.lifts.filter((l) => l.group === g).map(card))),
@@ -317,7 +317,7 @@ export async function viewLiftsCoach(main, { api, header, role, id = null }) {
   const dl = h('datalist', { id: 'lf-athletes' }, athletes.data.map((a) => h('option', { value: `${a.name}${a.athlete_id ? ` (${a.athlete_id})` : ''}` })));
   const pick = () => { const a = athletes.data.find((x) => `${x.name}${x.athlete_id ? ` (${x.athlete_id})` : ''}` === who.value.trim()); if (!a) throw new Error('Pick the athlete from the list first.'); return a.client_id; };
   fill(main, header('Lift analysis', 'Film a set, and the app reads every rep: the skeleton, the phases, bar speed, each check against the norm, a score per rep and three things for next session.',
-    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lift-library' }, 'Lift library'), h('a', { class: 'dp-btn dp-btn--ghost', href: '#/sprint' }, 'Sprint'))),
+    h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lift-library' }, 'Lift library'), h('a', { class: 'dp-btn dp-btn--ghost', href: '#/sprint' }, 'Mobile Coach'))),
     h('details', { class: 'dp-panel', open: true }, h('summary', { class: 'strong' }, 'Analyse a lift'), liftAnalyser({ api, prefix: '/v1', pickAthlete: pick, athleteField: field('Athlete (to save it to)', h('div', null, who, dl)), onSaved: (a) => { location.hash = `#/sprint/lifts/${a.id}`; } })),
     h('div', { class: 'dp-panel stack-tight' }, h('h3', { class: 'dp-panel-title' }, 'Saved analyses'), liftList(d.data, { showName: true, onOpen: (aid) => { location.hash = `#/sprint/lifts/${aid}`; } })));
 }

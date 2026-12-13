@@ -809,7 +809,7 @@ export function clientSprintPanel(clientId, { api, onOpen }) {
 // ---------- The coach's Sprint section (#/sprint) ----------
 export async function viewSprintCoach(main, id, { api, header, role }) {
   const q = new URLSearchParams(location.hash.split('?')[1] ?? '');
-  if (id === 'compare') { fill(main, header('Compare reps', 'Line the same position up across reps or athletes.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Sprint')), compareView({ api, prefix: '/v1', ids: (q.get('ids') ?? '').split(',').filter(Boolean), title: false })); return; }
+  if (id === 'compare') { fill(main, header('Compare reps', 'Line the same position up across reps or athletes.', h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Mobile Coach')), compareView({ api, prefix: '/v1', ids: (q.get('ids') ?? '').split(',').filter(Boolean), title: false })); return; }
   if (id === 'references') return referencesView(main, { api, header, role });
   if (id === 'lifts') return viewLiftsCoach(main, { api, header, role, id: location.hash.replace(/^#\/?/, '').split('?')[0].split('/')[2] || null });
   if (id === 'lift-library') return liftLibraryView(main, { api, header, role });
@@ -825,7 +825,7 @@ export async function viewSprintCoach(main, id, { api, header, role }) {
     h('div', { class: 'stack' }, field('Athlete', h('div', null, who, dl)),
       uploadForm({ api, kinds: refs.kinds, who: 'staff', start: (b) => { chosen = pickId(); return api('POST', `/v1/clients/${chosen}/sprint-clips`, b); }, finish: (cid) => api('POST', `/v1/sprint-clips/${cid}/done`), autoSave: (cid, b) => api('PUT', `/v1/sprint-clips/${cid}/auto`, b), onSent: (c) => { location.hash = `#/sprint/${c.id}`; } })))
     : h('div', { class: 'test-banner' }, 'Sprint clips go to the private clips bucket. Set it up first: Settings → Backups & jobs → Form-check videos.');
-  fill(main, header('Sprint', 'Clips of top speed, acceleration and change of direction. Mark the positions, see the angles and timing, send it back.',
+  fill(main, header('Mobile Coach', 'Clips of top speed, acceleration and change of direction. Mark the positions, see the angles and timing, send it back.',
     h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--primary', href: '#/sprint/lifts' }, 'Lift analysis'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/lift-library' }, 'Lift library'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint/references' }, 'References'))),
     add,
     h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' },
@@ -868,7 +868,7 @@ async function referencesView(main, { api, header, role }) {
     }
     await api('PATCH', '/v1/sprint/references', { references: refs, step_references: steps }); toast('References saved. Every clip is graded against them now.');
   });
-  fill(main, header('Sprint references', 'What each position is graded against: A within the first band of the target, B within the second, C beyond.', h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--ghost', href: '/education/sprint-positions.pdf', target: '_blank', rel: 'noopener' }, 'The research (PDF)'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Sprint'))),
+  fill(main, header('Sprint references', 'What each position is graded against: A within the first band of the target, B within the second, C beyond.', h('div', { class: 'row wrap', style: 'gap:8px' }, h('a', { class: 'dp-btn dp-btn--ghost', href: '/education/sprint-positions.pdf', target: '_blank', rel: 'noopener' }, 'The research (PDF)'), h('a', { class: 'dp-btn dp-btn--secondary', href: '#/sprint' }, 'Mobile Coach'))),
     h('p', { class: 'small muted' }, r.customized ? 'These are your references.' : 'These are starting values from the research brief (published values where they exist, coaching estimates elsewhere). Replace them with your own numbers.', ' The positions follow the kinogram method ALTIS teaches.'),
     ...sections, ...stepSections,
     owner ? h('div', { class: 'row wrap', style: 'gap:8px' }, btn('Save the references', save, 'primary'), btn('Back to the starting values', (e) => { if (confirm('Put every reference back to the starting values?')) busy(e.currentTarget, async () => { await api('PATCH', '/v1/sprint/references', { reset: true }); toast('Back to the starting values.'); referencesView(main, { api, header, role }); }); }, 'ghost'))

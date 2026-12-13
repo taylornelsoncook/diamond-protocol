@@ -16,6 +16,13 @@ import { rxText } from './rx.js';
 
 export const SETTING_KEY = 'starter_programs';
 const LEVELS = [1, 2, 3, 4, 5, 6, 7, 8];
+// Owner: "for all the bodyweight stuff add a note that says 'add weight when necessary'". Every exercise the body
+// loads, apart from assisted versions (the step up is less help, not more weight) and the plyometric push-up (speed).
+const BW_NOTE = 'Add weight when necessary.';
+const BW_ALSO = new Set(['Stability Ball Rollout', 'Kneeling Ab Wheel Rollout', 'Slider Body Saw']);
+const BW_NOT = new Set(['Feet-Assisted Chin-Up', 'Band-Assisted Chin-Up', 'Plyometric Push-Up']);
+export const addsWeightNote = ([name, , , , equipment]) =>
+  !BW_NOT.has(name) && (BW_ALSO.has(name) || String(equipment).split(',').includes('bodyweight'));
 const KEISER_NOTE = 'No Keiser machine? Use a cable or a long band at the same height.';
 
 // [name, how it's prescribed, category, movement, equipment]
@@ -298,6 +305,7 @@ function installSimpleStrength(ctx) {
               const f = rx(ex[1], level, { main: bi === 0 && pi === 0, block: bi + 1 });
               f.sets = setsFor(f.sets, week);
               if (ex[5] && !f.note) f.note = ex[5];
+              if (addsWeightNote(ex)) f.note = f.note ? `${f.note} ${BW_NOTE}` : BW_NOTE;
               f.prescription = rxText(f);
               insertSlot(ctx, wid, exerciseId(ctx, byName, ex), ++pos, { ...f, block_id: bid });
             });

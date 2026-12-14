@@ -54,6 +54,8 @@ test('installs eight programs once, with the owner\'s days and blocks', () => {
   assert.equal(noteOf('Seated Lat Pulldown') ?? null, null);
   assert.equal(w1.find((x) => x.name === 'Wall Push-Up').reps, '25');
   assert.match(w1.find((x) => x.name === 'Wall Push-Up').prescription, /3 × 25/);
+  assert.equal(w1.find((x) => x.name === 'Bodyweight Split Squat').reps, '25/side');
+  assert.equal(w1.find((x) => x.name === 'Supine Dead Bug Hold').time_seconds, 20);
   // Keiser steps have a cable swap an athlete may pick.
   const keiser = listExercises(ctx).find((e) => e.name === 'Keiser Anti-Rotation Step-Out');
   assert.deepEqual(listAlternatives(ctx, keiser.id).map((x) => x.name), ['Cable Anti-Rotation Step-Out']);

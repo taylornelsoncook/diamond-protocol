@@ -23,8 +23,10 @@ const BW_ALSO = new Set(['Stability Ball Rollout', 'Kneeling Ab Wheel Rollout', 
 const BW_NOT = new Set(['Feet-Assisted Chin-Up', 'Band-Assisted Chin-Up', 'Plyometric Push-Up']);
 export const addsWeightNote = ([name, , , , equipment]) =>
   !BW_NOT.has(name) && (BW_ALSO.has(name) || String(equipment).split(',').includes('bodyweight'));
-// The owner's own numbers for single exercises, over the level's starting values (every week; sets still move).
-const OWNER_REPS = { 'Wall Push-Up': '25' };
+// Owner: "any bodyweight exercise i want to go to 25 reps": every bodyweight exercise counted in reps is 25
+// (25/side for one side at a time), every week (sets still move); holds and hangs keep their seconds.
+const BW_REPS = { reps: '25', bw: '25', eccentric: '25', side: '25/side', core: '25/side', arm: '25' };
+export const ownerReps = (ex) => (addsWeightNote(ex) ? BW_REPS[ex[1]] ?? null : null);
 const KEISER_NOTE = 'No Keiser machine? Use a cable or a long band at the same height.';
 
 // [name, how it's prescribed, category, movement, equipment]
@@ -306,7 +308,7 @@ function installSimpleStrength(ctx) {
               const ex = P[key][level - 1];
               const f = rx(ex[1], level, { main: bi === 0 && pi === 0, block: bi + 1 });
               f.sets = setsFor(f.sets, week);
-              if (OWNER_REPS[ex[0]]) f.reps = OWNER_REPS[ex[0]];
+              if (ownerReps(ex)) f.reps = ownerReps(ex);
               if (ex[5] && !f.note) f.note = ex[5];
               if (addsWeightNote(ex)) f.note = f.note ? `${f.note} ${BW_NOTE}` : BW_NOTE;
               f.prescription = rxText(f);

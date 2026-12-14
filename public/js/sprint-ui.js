@@ -831,7 +831,7 @@ export async function viewSprintCoach(main, id, { api, header, role }) {
   const dl = h('datalist', { id: 'sp-athletes' }, athletes.data.map((a) => h('option', { value: `${a.name}${a.athlete_id ? ` (${a.athlete_id})` : ''}` })));
   const pickId = () => { const a = athletes.data.find((x) => `${x.name}${x.athlete_id ? ` (${x.athlete_id})` : ''}` === who.value.trim()); if (!a) throw new Error('Pick the athlete from the list first.'); return a.client_id; };
   fill(main, header('Mobile Coach', 'Choose the exercise, read the cues, film it: the app tracks the joints through the movement and pictures the key moments.'),
-    h('div', { class: 'dp-panel' }, mobileCoach({ api, prefix: '/v1', who: 'staff', athleteField: field('Athlete', h('div', null, who, dl)), pickAthlete: pickId,
+    h('div', { class: 'dp-panel' }, mobileCoach({ api, prefix: '/v1', who: 'staff', athleteField: field('Athlete', h('div', null, who, dl)), pickAthlete: pickId, athleteName: () => who.value.trim().replace(/ \([^)]*\)$/, '') || null,
       sprint: { ready: d.ready, start: (b) => api('POST', `/v1/clients/${pickId()}/sprint-clips`, b), finish: (cid) => api('POST', `/v1/sprint-clips/${cid}/done`), autoSave: (cid, b) => api('PUT', `/v1/sprint-clips/${cid}/auto`, b), onSent: (c) => { location.hash = `#/sprint/${c.id}`; } },
       onSaved: (a) => { location.hash = `#/sprint/lifts/${a.id}`; } })),
     h('div', { class: 'dp-panel stack-tight' }, h('h3', { class: 'dp-panel-title' }, 'Sprint clips'),

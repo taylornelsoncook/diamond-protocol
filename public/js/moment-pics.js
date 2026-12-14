@@ -66,7 +66,9 @@ export function momentCanvas({ source = null, w, h, km, view = 'side', side = nu
     line(p[a], p[b], far ? 'rgba(232,240,74,.35)' : '#E8F04A', far ? 2 : 3.5);
   }
   if (p.nose) { g.strokeStyle = '#E8F04A'; g.lineWidth = 2.5 * u; g.beginPath(); g.arc(p.nose[0], p.nose[1], 9 * u, 0, Math.PI * 2); g.stroke(); line(p.nose, mid(p.shoulderL, p.shoulderR), '#E8F04A', 2); }
-  for (const [key, q] of Object.entries(p)) { if (/^(heel|toe)/.test(key)) continue; g.fillStyle = '#fff'; g.beginPath(); g.arc(q[0], q[1], 4 * u, 0, Math.PI * 2); g.fill(); }
+  // the equipment (bat, club, racket, stick or ball), when it was tapped and followed: an orange ring, apart from the body
+  if (p.implement) { g.strokeStyle = '#F26B3A'; g.lineWidth = 3 * u; g.beginPath(); g.arc(p.implement[0], p.implement[1], 9 * u, 0, Math.PI * 2); g.stroke(); }
+  for (const [key, q] of Object.entries(p)) { if (/^(heel|toe|implement)/.test(key)) continue; g.fillStyle = '#fff'; g.beginPath(); g.arc(q[0], q[1], 4 * u, 0, Math.PI * 2); g.fill(); }
   // each angle beside its joint
   for (const x of km.values ?? []) {
     const j = AT[x.key];

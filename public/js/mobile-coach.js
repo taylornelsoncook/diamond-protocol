@@ -22,6 +22,8 @@ import { h, fill, btn, busy, toast, field, input, select, videoEmbed } from './u
 import { poseNow, canRunTracker, trackMarkers, timeOneFrame } from './sprint-auto.js';
 import { MARKERS, MARKER_KEYS, MARKER_LABEL, BONES, seedFrom, missing, trackingNote, deviceVerdict, NOTICE } from './marker-track.js';
 import { measureLift, report, keyMomentsOf, toSave, RATINGS } from './lift-analyze.js';
+import { measureSkill } from './skill-analyze.js';
+import { skillPanel } from './skill-ui.js';
 import { momentCanvas, toneOf } from './moment-pics.js';
 import { reportView } from './lift-ui.js';
 import { uploadForm } from './sprint-ui.js';
@@ -59,11 +61,13 @@ async function checkSpeed(notice) {
 // lib: GET …/lifts. Values: sprint:<kind>, ex:<exercise id>, lift:<lift key> (lift library entries not in the exercise library).
 function options(lib) {
   const groups = [['Sprint analysis', lib.sprints.map((s) => [`sprint:${s.key}`, `${s.label} (sprint)`])]];
+  const skills = lib.lifts.filter((l) => l.family === 'skill');
+  if (skills.length) groups.push(['Sport skills', skills.map((l) => [`lift:${l.key}`, l.name])]);
   const byCat = new Map();
   for (const e of lib.exercises) { const c = e.category || 'Other exercises'; if (!byCat.has(c)) byCat.set(c, []); byCat.get(c).push([`ex:${e.id}`, e.name]); }
   for (const [c, list] of [...byCat].sort((a, b) => a[0].localeCompare(b[0]))) groups.push([c, list]);
   const inLib = new Set(lib.lifts.map((l) => l.exercise_id).filter(Boolean));
-  const extra = lib.lifts.filter((l) => !l.exercise_id && !inLib.has(l.key)).map((l) => [`lift:${l.key}`, l.name]);
+  const extra = lib.lifts.filter((l) => l.family !== 'skill' && !l.exercise_id && !inLib.has(l.key)).map((l) => [`lift:${l.key}`, l.name]);
   if (extra.length) groups.push(['Lift library', extra]);
   return groups;
 }
@@ -127,7 +131,7 @@ function cuesCard(choice, lib) {
 
 // ---------- The markers ----------
 // One clear frame: the app's markers to drag, or the person's taps; then Track through the video.
-function markerStep({ url, onTrack, notice }) {
+function markerStep({ url, onTrack, notice, implement = null }) {
   const video = h('video', { class: 'sp-video', src: url, playsinline: true, 'webkit-playsinline': true, muted: true, preload: 'auto' });
   video.muted = true;
   const canvas = h('canvas', { class: 'sp-overlay sp-overlay--tap mc-canvas', role: 'img', 'aria-label': 'The frame with your markers. Drag a marker to move it.' });
@@ -144,9 +148,11 @@ function markerStep({ url, onTrack, notice }) {
   const next = () => picked ?? missing(markers)[0] ?? null;
   const say = () => {
     const n = MARKER_KEYS.length - missing(markers).length;
-    fill(promptEl, picked ? `Tap where the ${MARKER_LABEL[picked].toLowerCase()} is.` : tapping && next() ? h('span', null, 'Tap the ', h('strong', null, MARKER_LABEL[next()].toLowerCase()), ` (${n + 1} of ${MARKER_KEYS.length}). The athlete's own left and right.`)
+    fill(promptEl, picked ? `Tap where ${picked === 'implement' ? implement.label.toLowerCase() : `the ${MARKER_LABEL[picked].toLowerCase()}`} is.` : tapping && next() ? h('span', null, 'Tap the ', h('strong', null, MARKER_LABEL[next()].toLowerCase()), ` (${n + 1} of ${MARKER_KEYS.length}). The athlete's own left and right.`)
       : n ? `${n} of ${MARKER_KEYS.length} markers placed. Drag any that are off, or tap a name below to place it again.` : 'Pick a frame where the whole body is clear (the start position is usually best), then place the markers.');
-    fill(chips, MARKERS.map(([k, label]) => h('button', { type: 'button', class: 'mc-chip', 'aria-pressed': picked === k ? 'true' : 'false', 'data-on': markers[k] ? '1' : '0', onClick: () => { picked = picked === k ? null : k; say(); draw(); } }, markers[k] ? '✓ ' : '', label)));
+    const chip = (k, label, extra = {}) => h('button', { type: 'button', class: 'mc-chip', 'aria-pressed': picked === k ? 'true' : 'false', 'data-on': markers[k] ? '1' : '0', ...extra, onClick: () => { picked = picked === k ? null : k; say(); draw(); } }, markers[k] ? '✓ ' : '', label);
+    fill(chips, MARKERS.map(([k, label]) => chip(k, label)),
+      implement ? chip('implement', `${implement.label} (optional)`, { 'data-kind': 'implement', title: 'Tap it on this frame and the app follows it through the video, apart from the body.' }) : null);
   };
   const draw = () => {
     const dpr = window.devicePixelRatio || 1;
@@ -162,10 +168,10 @@ function markerStep({ url, onTrack, notice }) {
       if (!q) continue;
       const [x, y] = X(q);
       const on = k === picked || k === drag;
-      g.fillStyle = k.endsWith('L') ? '#7DBA70' : k.endsWith('R') ? '#F0B458' : '#E4E7E5';
+      g.fillStyle = k === 'implement' ? '#F26B3A' : k.endsWith('L') ? '#7DBA70' : k.endsWith('R') ? '#F0B458' : '#E4E7E5';
       g.strokeStyle = '#000'; g.lineWidth = 2;
       g.beginPath(); g.arc(x, y, on ? 9 : 6.5, 0, Math.PI * 2); g.fill(); g.stroke();
-      if (on) { g.font = '600 12px "IBM Plex Sans", sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3; g.strokeText(MARKER_LABEL[k], x + 11, y - 9); g.fillText(MARKER_LABEL[k], x + 11, y - 9); }
+      if (on) { g.font = '600 12px "IBM Plex Sans", sans-serif'; g.fillStyle = '#fff'; g.strokeStyle = '#000'; g.lineWidth = 3; const name = k === 'implement' ? implement.label : MARKER_LABEL[k]; g.strokeText(name, x + 11, y - 9); g.fillText(name, x + 11, y - 9); }
     }
   };
   const nearest = (pt) => {
@@ -208,7 +214,7 @@ function markerStep({ url, onTrack, notice }) {
     if (!need) throw new Error('Place at least the hip, knee and ankle first (one side is enough side-on).');
     await checkSpeed(notice);
     video.pause();
-    const seeds = Object.fromEntries(MARKER_KEYS.filter((k) => markers[k]).map((k) => [k, [...markers[k]]]));
+    const seeds = Object.fromEntries([...MARKER_KEYS, ...(implement ? ['implement'] : [])].filter((k) => markers[k]).map((k) => [k, [...markers[k]]]));
     await onTrack({ seeds, seedT: video.currentTime, size: { w: video.videoWidth, h: video.videoHeight }, status });
   });
   say();
@@ -220,10 +226,11 @@ function markerStep({ url, onTrack, notice }) {
       btn('▶', () => seek(video.currentTime + 1 / 30), 'ghost', { 'aria-label': 'Forward one frame' }), clock),
     h('div', { class: 'row wrap', style: 'gap:8px' },
       btn('Place the markers for me', auto, 'secondary'),
-      btn('Tap them myself', () => { for (const k of MARKER_KEYS) delete markers[k]; tapping = true; picked = null; say(); draw(); }, 'ghost'),
+      btn('Tap them myself', () => { for (const k of [...MARKER_KEYS, 'implement']) delete markers[k]; tapping = true; picked = null; say(); draw(); }, 'ghost'),
       btn('Track through the video', track, 'primary')),
     chips, status,
-    h('p', { class: 'small muted', style: 'margin:0' }, 'Side-on, the far arm and leg hide behind the body: place them where they are, or leave them and the body tracker fills them in.'));
+    h('p', { class: 'small muted', style: 'margin:0' }, 'Side-on, the far arm and leg hide behind the body: place them where they are, or leave them and the body tracker fills them in.'),
+    implement ? h('p', { class: 'small muted', style: 'margin:0' }, `The equipment: tap ${implement.label.toLowerCase()} on this frame (the orange chip) and the app follows it on its own, kept apart from the hands, so its speed is measured and it is never taken for an arm. It moves fast: at normal speed it blurs and is often lost, so its speed is an estimate, best from slow motion. Leave it out and the body is still measured.`) : null);
 }
 
 // ---------- The key moments ----------
@@ -282,9 +289,11 @@ function analyser({ choice, lib, file, label, heightM, factor, notice, onSave })
     const read = await trackMarkers({ src: url, seedT, seeds, maxFrames: verdict?.level === 'slow' ? 450 : 900, onProgress: (t) => fill(status, t) });
     const raw = read.frames.map((x) => ({ t: x.t / factor, p: x.p }));
     raw.size = { w: read.w, h: read.h, factor };
-    const measured = measureLift(raw, spec, { heightM });
+    const skill = spec.pattern === 'skill';
+    const measured = skill ? measureSkill(raw, spec, { heightM }) : measureLift(raw, spec, { heightM });
     if (!measured.ok) { fill(status, measured.note); return; }
     const note = trackingNote(read.rows);
+    if (!measured.reps.length && skill) { fill(status, `${measured.note ?? `No ${spec.unit_word} was found.`} ${note.text}`); return; }
     if (!measured.reps.length) { fill(status, `No full rep was found. ${note.text} Film the whole set with the whole body in frame and the camera still, place the markers on a clear frame and track again.`); return; }
     measured.tracked = true;
     const rep = report(spec, measured, { sources: lib.sources });
@@ -292,12 +301,14 @@ function analyser({ choice, lib, file, label, heightM, factor, notice, onSave })
     let pics = [];
     try { pics = await momentPictures({ url, factor, moments, view: measured.view, side: measured.side, size, onProgress: (t) => fill(status, t) }); }
     catch (e) { toast(e.message, 'bad'); }
-    fill(status, `${measured.reps.length} ${measured.reps.length === 1 ? 'rep' : 'reps'} found, filmed from the ${measured.view}. ${note.text}${note.none > 25 ? ' A lot of points weren\'t seen: the numbers are less sure. Check the pictures.' : ''}`);
+    const word = skill ? spec.unit_word : 'rep';
+    fill(status, `${measured.reps.length} ${word}${measured.reps.length === 1 ? '' : 's'} found, filmed from the ${measured.view}. ${note.text}${note.none > 25 ? ' A lot of points weren\'t seen: the numbers are less sure. Check the pictures.' : ''}`);
     fill(result,
       spec.generic ? h('div', { class: 'test-banner' }, `Measured, not graded: there's no researched norm for ${(choice.exercise?.name ?? 'this exercise').toLowerCase()} in the lift library yet. The angles at each key moment are for you and your coach to compare over time.`) : null,
       measured.view === 'side' && spec.moments?.some((m) => m.front.includes('hip_shift')) ? h('p', { class: 'small muted', style: 'margin:0' }, 'Hip shift and knees caving in need a front or back video: this one is side-on.') : null,
       measured.height_assumed ? h('p', { class: 'small muted', style: 'margin:0' }, 'No height entered: distances (depth in cm, bar speed) assume 1.70 m, about ±12%.') : null,
       momentsStrip(pics),
+      skill ? skillPanel({ spec, rep, measured, pics, athlete: label().athlete ?? null, title: label().title, url, frames: raw, factor }) : null,
       spec.generic ? null : reportView(rep, { lib }),
       saver({ measured, moments, size, rep }));
     if (pics.length) momentsDialog(pics, 0);
@@ -314,7 +325,7 @@ function analyser({ choice, lib, file, label, heightM, factor, notice, onSave })
     }), 'primary');
     return h('div', { class: 'row wrap', style: 'gap:8px;align-items:center' }, b, progress);
   };
-  fill(box, markerStep({ url, onTrack, notice }), result);
+  fill(box, markerStep({ url, onTrack, notice, implement: spec.implement ?? null }), result);
   box.release = () => URL.revokeObjectURL(url);
   return box;
 }
@@ -344,7 +355,7 @@ export function mobileCoach(opts) {
     if (f.size > 600 * 1024 * 1024) { toast('That video is very large: trim it to the set first.', 'bad'); return; }
     if (opts.pickAthlete) { try { opts.pickAthlete(); } catch (e) { toast(e.message, 'bad'); return; } }
     work?.release?.();
-    work = analyser({ choice: current, lib, file: f, label: () => ({ title: title.value.trim(), note: note.value.trim() }), heightM: heightM(), factor: Number(slow.value) || 1, notice,
+    work = analyser({ choice: current, lib, file: f, label: () => ({ title: title.value.trim(), note: note.value.trim(), athlete: opts.athleteName?.() ?? null }), heightM: heightM(), factor: Number(slow.value) || 1, notice,
       onSave: async (body, video, onProgress) => {
         const path = opts.pickAthlete ? `${prefix}/clients/${opts.pickAthlete()}/lift-analyses` : `${prefix}/lift-analyses`;
         let saved = await api('POST', path, body);

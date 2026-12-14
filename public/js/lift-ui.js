@@ -14,7 +14,7 @@ import { momentsStrip } from './mobile-coach.js';
 const SVG = 'http://www.w3.org/2000/svg';
 const TONE = { good: '#3FA34D', ok: '#D9A43A', bad: '#C0392B', variant: '#7B5BD6', note: '#8A9590', none: '#5A625E' };
 const toneOf = (rating) => TONE[RATINGS[rating]?.tone ?? 'none'];
-const fmt = (x, unit) => (x == null ? '—' : unit === '°' ? `${Math.round(x)}°` : unit === '%' ? `${Math.round(x)}%` : unit === 'cm' ? `${Math.round(x * 10) / 10} cm` : `${Math.round(x * 100) / 100} ${unit}`);
+const fmt = (x, unit) => (x == null ? '—' : unit === '°' ? `${Math.round(x)}°` : unit === '%' ? `${Math.round(x)}%` : unit === 'cm' ? `${Math.round(x * 10) / 10} cm` : unit === ':1' ? `${Math.round(x * 10) / 10}:1` : `${Math.round(x * 100) / 100} ${unit}`);
 const unitOf = (lib, ch) => ch.unit ?? lib.measures[ch.measure]?.unit ?? lib.rep_measures[ch.measure]?.unit ?? '';
 
 // ---------- The score dial ----------

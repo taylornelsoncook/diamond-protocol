@@ -21,6 +21,9 @@ export const MARKERS = [
   ['ankleL', 'Left ankle'], ['ankleR', 'Right ankle']
 ];
 export const MARKER_KEYS = MARKERS.map(([k]) => k);
+// Extra points a person taps that aren't joints: the equipment in a sport skill. Followed by the same flow, kept apart
+// from the body (the model never fills them in), lost for good in a frame where the flow can't follow them.
+export const EXTRA_KEYS = ['implement'];
 export const MARKER_LABEL = Object.fromEntries(MARKERS);
 // The bones drawn between markers.
 export const BONES = [['shoulderL', 'shoulderR'], ['hipL', 'hipR'], ['shoulderL', 'elbowL'], ['elbowL', 'wristL'], ['shoulderR', 'elbowR'], ['elbowR', 'wristR'],
@@ -56,6 +59,9 @@ export function toFrame(points, model) {
   if (!ok) return model ?? null;
   const out = {};
   for (const k of MARKER_KEYS) out[k] = points[k] ? [points[k][0], points[k][1], model?.[k]?.[2] ?? 0.9] : (model?.[k] ?? null);
+  // The equipment (a sport skill's bat, club, racket, stick or ball): only where the flow followed it, never from the
+  // body tracker and never guessed (December 14: "dictate the equipment each athlete is using from the body as well").
+  for (const k of EXTRA_KEYS) if (points[k]) out[k] = [points[k][0], points[k][1], 0.9];
   for (const s of ['L', 'R']) {
     const a = out[`ankle${s}`], k = out[`knee${s}`];
     const shin = a && k ? Math.hypot(a[0] - k[0], a[1] - k[1]) : null;

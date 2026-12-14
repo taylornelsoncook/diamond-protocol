@@ -102,7 +102,17 @@ export const MEASURES = {
   elbow_diff: { label: 'Elbow left vs right', unit: '°', view: 'front', margin: 8, about: 'How different the two elbows are.' },
   // Key moments (December 13): how low the hips got against the knees, and which way the hips shift.
   hip_below_knee: { label: 'Hip below the knee', unit: 'cm', view: 'any', margin: 3, scaled: true, about: 'The hip crease against the top of the knee; + the hip below the knee (below parallel), − above it.' },
-  hip_shift_dir: { label: 'Hip shift, which way', unit: 'cm', view: 'front', margin: 3, scaled: true, about: 'The middle of the hips against the middle of the feet; + toward the right of the picture, − toward the left.' }
+  hip_shift_dir: { label: 'Hip shift, which way', unit: 'cm', view: 'front', margin: 3, scaled: true, about: 'The middle of the hips against the middle of the feet; + toward the right of the picture, − toward the left.' },
+  // Sport skills (December 14: swings, pitches, shots, serves, kicks; skill-analyze.js). Read from both legs and the
+  // hitting or throwing arm, so they work side-on or face-on; the margins are wider because these are fast movements
+  // read from a phone (a 30 fps frame can miss the exact moment of contact by up to 1/60 s).
+  lead_knee: { label: 'Front knee', unit: '°', view: 'any', margin: 7, about: 'The stride (front or plant) leg; 180° is straight.' },
+  back_knee: { label: 'Back knee', unit: '°', view: 'any', margin: 7, about: 'The other leg; 180° is straight.' },
+  trunk_tilt: { label: 'Trunk tilt', unit: '°', view: 'any', margin: 6, about: 'The line from the middle of the hips to the middle of the shoulders against vertical, either way.' },
+  throw_elbow: { label: 'Throwing or hitting elbow', unit: '°', view: 'any', margin: 8, about: 'The arm that moves fastest; 180° is straight.' },
+  arm_up: { label: 'Arm from the trunk', unit: '°', view: 'any', margin: 8, about: 'The upper arm against the trunk line: 0° along the side, 90° out level with the shoulder, 180° straight overhead.' },
+  stride_now: { label: 'Feet apart', unit: '%', view: 'any', margin: 4, about: 'Ankle to ankle along the ground, as a percent of the athlete\'s height.' },
+  hand_height: { label: 'Hand height', unit: '%', view: 'any', margin: 4, about: 'The fastest hand above the floor, as a percent of the athlete\'s height.' }
 };
 // The frame's measures for one view. s: the near side (side view); dir: the way they face; floorY and midX from the setup.
 function measureFrame(f, { view, s, dir, scale, floorY, midX, heelY }) {
@@ -285,7 +295,21 @@ export const REP_MEASURES = {
   peak_v: { label: 'Peak speed up', unit: 'm/s', margin: 0.1 },
   travel_m: { label: 'Bar travel', unit: 'm', margin: 0.04 },
   catch_thigh: { label: 'Thigh at the catch', unit: '°', margin: 5 },
-  velocity_drop: { label: 'Speed lost since the best rep', unit: '%', margin: 8 }
+  velocity_drop: { label: 'Speed lost since the best rep', unit: '%', margin: 8 },
+  // Sport skills (skill-analyze.js): one value per swing, pitch, shot, serve or kick.
+  stride_pct: { label: 'Stride length', unit: '%', margin: 5 },
+  fs_contact_s: { label: 'Front foot down to contact or release', unit: 's', margin: 0.05 },
+  backswing_s: { label: 'Backswing time', unit: 's', margin: 0.05 },
+  downswing_s: { label: 'Downswing time', unit: 's', margin: 0.05 },
+  tempo_ratio: { label: 'Backswing to downswing', unit: ':1', margin: 0.4 },
+  head_move_cm: { label: 'Head movement', unit: 'cm', margin: 3 },
+  trunk_change: { label: 'Trunk angle change', unit: '°', margin: 6 },
+  hand_speed: { label: 'Peak hand speed', unit: 'm/s', margin: 1 },
+  foot_speed: { label: 'Peak foot speed', unit: 'm/s', margin: 1.5 },
+  implement_speed: { label: 'Equipment speed (estimate)', unit: 'm/s', margin: 3 },
+  launch_angle: { label: 'Ball launch angle (estimate)', unit: '°', margin: 6 },
+  release_height_pct: { label: 'Release height', unit: '%', margin: 4 },
+  jump_cm: { label: 'Jump at release', unit: 'cm', margin: 3 }
 };
 
 // Everything measured from the frames: the view, the scale, every frame's measures (for the live readout), the reps
@@ -458,9 +482,9 @@ export const scoreWord = (n) => (n >= 90 ? 'Excellent' : n >= 80 ? 'Solid' : n >
 
 const fmt = (x, unit) => {
   if (x == null) return '—';
-  const d = unit === 'm/s' || unit === 's' || unit === 'm' ? 2 : 0;
+  const d = unit === 'm/s' || unit === 's' || unit === 'm' ? 2 : unit === ':1' ? 1 : 0;
   const n = round(x, d);
-  return unit === '°' ? `${n}°` : unit === '%' ? `${n}%` : `${n} ${unit}`;
+  return unit === '°' ? `${n}°` : unit === '%' ? `${n}%` : unit === ':1' ? `${n}:1` : `${n} ${unit}`;
 };
 const bandText = (b, unit) => {
   const [lo, hi] = b;
@@ -562,7 +586,7 @@ export function phaseAt(spec, measured, i) {
 }
 // ---------- Key moments ----------
 // The joints drawn on a key moment (owner's ask: "ankles, knees, hips, shoulders, elbows, wrists, head").
-export const JOINT_KEYS = ['nose', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'wristL', 'wristR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR', 'heelL', 'heelR', 'toeL', 'toeR'];
+export const JOINT_KEYS = ['nose', 'shoulderL', 'shoulderR', 'elbowL', 'elbowR', 'wristL', 'wristR', 'hipL', 'hipR', 'kneeL', 'kneeR', 'ankleL', 'ankleR', 'heelL', 'heelR', 'toeL', 'toeR', 'implement'];
 // A value in plain words for the picture's caption.
 export function momentText(key, x) {
   if (x == null) return null;
@@ -579,6 +603,13 @@ export function momentText(key, x) {
     case 'knee': return `knee ${r(x)}°`;
     case 'hip': return `hip ${r(x)}°`;
     case 'elbow': return `elbow ${r(x)}°${x >= 168 ? ', locked' : ''}`;
+    case 'lead_knee': return `front knee ${r(x)}°${x >= 168 ? ', firm' : ''}`;
+    case 'back_knee': return `back knee ${r(x)}°`;
+    case 'trunk_tilt': return `trunk ${r(x)}° from vertical`;
+    case 'throw_elbow': return `elbow ${r(x)}°`;
+    case 'arm_up': return `arm ${r(x)}° from the trunk`;
+    case 'stride_now': return `feet ${r(x)}% of height apart`;
+    case 'hand_height': return `hand at ${r(x)}% of height`;
     case 'bar_midfoot': return Math.abs(x) < 2 ? 'bar over the midfoot' : `bar ${r(x, 1)} cm ${x > 0 ? 'toward the toes' : 'toward the heels'}`;
     default: { const m = MEASURES[key]; return m ? `${m.label.toLowerCase()} ${m.unit === '°' ? `${r(x)}°` : `${round(x, 1)} ${m.unit}`}` : null; }
   }
@@ -618,6 +649,6 @@ export function toSave(measured, { points = 240, moments = null, size = null } =
   for (let i = 0; i < t.length; i += step) graph.push([round(t[i], 3), round(bar[i], 3)]);
   const norm = (p) => (p && size?.w && size?.h ? Object.fromEntries(JOINT_KEYS.filter((k) => p[k]).map((k) => [k, [round(p[k][0] / size.w, 3), round(p[k][1] / size.h, 3)]])) : null);
   return { view: measured.view, camera: measured.camera, side: measured.side, ...(measured.tracked ? { tracked: true } : {}), fps: measured.fps, frames: measured.frames, seen: measured.seen, duration_s: measured.duration_s,
-    height_m: measured.height_m, height_assumed: measured.height_assumed, reps: measured.reps.map((r) => ({ n: r.n, values: r.values, moments: r.moments })), graph,
+    height_m: measured.height_m, height_assumed: measured.height_assumed, reps: measured.reps.map((r) => ({ n: r.n, values: r.values, moments: r.moments, ...(r.result ? { result: r.result } : {}) })), graph,
     ...(moments ? { aspect: size?.w && size?.h ? round(size.w / size.h, 3) : null, key_moments: moments.slice(0, 40).map((k) => ({ rep: k.rep, key: k.key, label: k.label, t: round(k.t, 3), values: Object.fromEntries(k.values.map((x) => [x.key, x.value])), points: norm(k.points) })) } : {}) };
 }

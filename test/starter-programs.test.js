@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/server.js';
-import { installStarterPrograms, PATTERNS, DAYS, WEEKS } from '../src/services/starter-programs.js';
+import { installStarterPrograms, PATTERNS, ownerReps, DAYS, WEEKS } from '../src/services/starter-programs.js';
 import { getProgram, listPrograms, listExercises, createExercise, deleteProgram } from '../src/services/programs.js';
 import { listAlternatives } from '../src/services/substitutions.js';
 
@@ -56,6 +56,8 @@ test('installs eight programs once, with the owner\'s days and blocks', () => {
   assert.match(w1.find((x) => x.name === 'Wall Push-Up').prescription, /3 × 25/);
   assert.equal(w1.find((x) => x.name === 'Bodyweight Split Squat').reps, '25/side');
   assert.equal(w1.find((x) => x.name === 'Supine Dead Bug Hold').time_seconds, 20);
+  assert.equal(ownerReps(PATTERNS.vertical_pull.find((e) => e[0] === 'Eccentric Chin-Up')), '8');
+  assert.equal(ownerReps(['Parallel Bar Dip', 'bw', '', '', 'bodyweight']), '12');
   // Keiser steps have a cable swap an athlete may pick.
   const keiser = listExercises(ctx).find((e) => e.name === 'Keiser Anti-Rotation Step-Out');
   assert.deepEqual(listAlternatives(ctx, keiser.id).map((x) => x.name), ['Cable Anti-Rotation Step-Out']);

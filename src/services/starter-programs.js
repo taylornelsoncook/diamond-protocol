@@ -26,7 +26,9 @@ export const addsWeightNote = ([name, , , , equipment]) =>
 // Owner: "any bodyweight exercise i want to go to 25 reps": every bodyweight exercise counted in reps is 25
 // (25/side for one side at a time), every week (sets still move); holds and hangs keep their seconds.
 const BW_REPS = { reps: '25', bw: '25', eccentric: '25', side: '25/side', core: '25/side', arm: '25' };
-export const ownerReps = (ex) => (addsWeightNote(ex) ? BW_REPS[ex[1]] ?? null : null);
+// Owner's exceptions (December 14).
+const OWNER_REPS = { 'Eccentric Chin-Up': '8', 'Bodyweight Chin-Up': '8', 'Single-Leg Squat': '12/side', 'Parallel Bar Dip': '12', 'Archer Inverted Row': '12/side' };
+export const ownerReps = (ex) => OWNER_REPS[ex[0]] ?? (addsWeightNote(ex) ? BW_REPS[ex[1]] ?? null : null);
 const KEISER_NOTE = 'No Keiser machine? Use a cable or a long band at the same height.';
 
 // [name, how it's prescribed, category, movement, equipment]
